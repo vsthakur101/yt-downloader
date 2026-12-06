@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+from rich.console import Console
+
+from ytdl import exit_codes
+from ytdl.core.downloader import DEFAULT_OUTPUT_DIR, Downloader
+from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
+from ytdl.exceptions import YtdlError
+from ytdl.models import Quality
+from ytdl.ui.progress import DownloadProgress
+
+console = Console()
+err_console = Console(stderr=True)
+
+
+def download(
+    urls: list[str] = typer.Argument(..., help="One or more YouTube video URLs"),
+    quality: Quality = typer.Option(Quality.BEST, "--quality", "-q", help="Target resolution"),
+    output: Path = typer.Option(DEFAULT_OUTPUT_DIR, "--output", "-o", help="Output directory"),
+    format_id: str | None = typer.Option(None, "--format-id", help="Explicit yt-dlp format id"),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be downloaded"),
+) -> None:
+    """Download one or more single YouTube videos."""
+    downloader = Downloader()
+    failures = 0
+
+    for url in urls:
+        if not is_valid_youtube_url(url):
+            err_console.print(f"[red]Invalid URL, skipping:[/red] {url}")
+            failures += 1
+            continue
+        normalized = normalize_url(url)
+
+        if dry_run:
+            try:
+                info = downloader.get_info(normalized)
+            except YtdlError as exc:
+                err_console.print(f"[red]Error:[/red] {exc}")
+                failures += 1
+                continue
+            console.print(f"[bold]{info.title}[/bold] ({info.id}) -> quality={quality.value}")
+            continue
+
+        try:
+            with DownloadProgress() as progress:
+                result = downloader.download_video(
+                    normalized, quality=quality, format_id=format_id,
+                    output_dir=output, progress_hook=progress.hook,
+                )
+            console.print(
+                f"[green]Downloaded[/green] {result.title} "
+                f"({result.actual_resolution or 'unknown resolution'}) -> {result.output_path}"
+            )
+        except YtdlError as exc:
+            err_console.print(f"[red]Failed:[/red] {url}: {exc}")
+            failures += 1
+
+    if failures and failures == len(urls):
+        raise typer.Exit(exit_codes.DOWNLOAD_FAILED)
+    if failures:
+        raise typer.Exit(exit_codes.PARTIAL_SUCCESS)

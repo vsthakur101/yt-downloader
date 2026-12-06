@@ -1,0 +1,65 @@
+"""Domain models shared across the application."""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from pathlib import Path
+
+from pydantic import BaseModel
+
+
+class Quality(StrEnum):
+    P144 = "144p"
+    P240 = "240p"
+    P360 = "360p"
+    P480 = "480p"
+    P720 = "720p"
+    P1080 = "1080p"
+    P1440 = "1440p"
+    P2160 = "2160p"
+    P4320 = "4320p"
+    BEST = "best"
+    WORST = "worst"
+
+    @property
+    def height(self) -> int | None:
+        return _QUALITY_HEIGHTS.get(self)
+
+
+_QUALITY_HEIGHTS: dict[Quality, int] = {
+    Quality.P144: 144,
+    Quality.P240: 240,
+    Quality.P360: 360,
+    Quality.P480: 480,
+    Quality.P720: 720,
+    Quality.P1080: 1080,
+    Quality.P1440: 1440,
+    Quality.P2160: 2160,
+    Quality.P4320: 4320,
+}
+
+
+class VideoInfo(BaseModel):
+    id: str
+    title: str
+    channel: str | None = None
+    channel_id: str | None = None
+    duration: float | None = None
+    upload_date: str | None = None
+    view_count: int | None = None
+    description: str | None = None
+    thumbnail: str | None = None
+    webpage_url: str
+    is_playlist: bool = False
+    playlist_count: int | None = None
+
+
+class DownloadResult(BaseModel):
+    video_id: str
+    title: str
+    output_path: Path
+    requested_quality: str
+    actual_resolution: str | None = None
+    file_size: int | None = None
+    success: bool
+    error: str | None = None
