@@ -61,4 +61,4 @@ class YtdlpAdapter:
             raise DownloadFailedError(str(exc)) from exc
         if info is None:
             raise DownloadFailedError(f"Download produced no result for {url}")
-        return info
+        return cast("dict[str, Any]", info)

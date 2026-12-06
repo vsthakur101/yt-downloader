@@ -14,6 +14,7 @@ from rich.progress import (
     DownloadColumn,
     Progress,
     SpinnerColumn,
+    TaskID,
     TextColumn,
     TimeRemainingColumn,
     TransferSpeedColumn,
@@ -31,7 +32,7 @@ class DownloadProgress:
             TransferSpeedColumn(),
             TimeRemainingColumn(),
         )
-        self._tasks: dict[str, int] = {}
+        self._tasks: dict[str, TaskID] = {}
         self._totals: dict[str, int | None] = {}
 
     def __enter__(self) -> DownloadProgress:

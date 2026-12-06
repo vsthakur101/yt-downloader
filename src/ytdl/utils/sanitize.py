@@ -22,8 +22,8 @@ def sanitize_filename(name: str, max_length: int = _MAX_NAME_LEN) -> str:
     """
     name = name.strip()
     name = _ILLEGAL_CHARS_RE.sub("_", name)
-    name = name.replace("..", "_")
     name = name.strip(". ")
+    name = name.replace("..", "_")
     if not name:
         name = "untitled"
     stem = name.split(".")[0].upper()
