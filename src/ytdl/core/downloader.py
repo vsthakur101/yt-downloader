@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
-from ytdl.core.format_selector import build_format_selector
+from ytdl.core.format_selector import build_container_format_selector, build_format_selector
 from ytdl.core.playlist_manager import parse_items_spec
 from ytdl.exceptions import YtdlError
 from ytdl.models import Chapter, DownloadResult, Quality, SubtitleTrack, VideoInfo
@@ -107,11 +107,17 @@ class Downloader:
         subtitle_langs: list[str] | None = None,
         embed_metadata: bool = False,
         embed_chapters: bool = False,
+        *,
+        match_container: bool = False,
     ) -> DownloadResult:
         selector = build_format_selector(quality=quality, format_id=format_id)
-        outtmpl = str(output_dir / "Videos" / "%(title)s [%(id)s].%(ext)s")
+        filename = "%(title)s [%(id)s].%(ext)s"
         extra_opts: dict[str, Any] = {"merge_output_format": container}
         postprocessors: list[dict[str, Any]] = []
+        if match_container:
+            selector = build_container_format_selector(quality, container)
+            filename = f"%(title)s [%(id)s] ({quality.value} {container}).%(ext)s"
+            postprocessors.append({"key": "FFmpegVideoRemuxer", "preferedformat": container})
         if embed_subtitles:
             extra_opts["writesubtitles"] = True
             extra_opts["writeautomaticsub"] = True
@@ -120,7 +126,7 @@ class Downloader:
         if embed_metadata:
             postprocessors.append({"key": "FFmpegMetadata", "add_chapters": embed_chapters})
         raw = self._adapter.download(
-            url, selector, outtmpl, progress_hook=progress_hook,
+            url, selector, str(output_dir / "Videos" / filename), progress_hook=progress_hook,
             postprocessors=postprocessors or None, extra_opts=extra_opts,
         )
         return _result_from_raw(raw, requested_quality=quality.value)
@@ -296,6 +302,8 @@ class Downloader:
         workers: int = 1,
         progress_hook: ProgressHook | None = None,
         skip_video_ids: set[str] | None = None,
+        *,
+        match_container: bool = False,
     ) -> list[DownloadResult]:
         """Download playlist entries with a bounded worker pool.
 
@@ -311,6 +319,12 @@ class Downloader:
         entries = [e for e in (flat.get("entries") or []) if e]
         playlist_dir = sanitize_filename(flat.get("title") or "playlist")
         selector = build_format_selector(quality=quality)
+        variant = ""
+        postprocessors = None
+        if match_container:
+            selector = build_container_format_selector(quality, container)
+            variant = f" ({quality.value} {container})"
+            postprocessors = [{"key": "FFmpegVideoRemuxer", "preferedformat": container}]
 
         indices: list[int] = list(range(1, len(entries) + 1))
         if items:
@@ -322,11 +336,12 @@ class Downloader:
         def _download_one(index: int) -> DownloadResult:
             entry = entries[index - 1]
             video_url = entry.get("url") or f"https://www.youtube.com/watch?v={entry['id']}"
-            filename = f"{index:03d} - %(title)s [%(id)s].%(ext)s"
+            filename = f"{index:03d} - %(title)s [%(id)s]{variant}.%(ext)s"
             outtmpl = str(output_dir / "Playlists" / playlist_dir / filename)
             try:
                 raw = self._adapter.download(
                     video_url, selector, outtmpl, progress_hook=progress_hook,
+                    postprocessors=postprocessors,
                     extra_opts={"merge_output_format": container},
                 )
                 return _result_from_raw(raw, requested_quality=quality.value)

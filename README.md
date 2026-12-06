@@ -182,8 +182,13 @@ ytdl --version
 Short, hidden aliases exist for the commands above you'll type most:
 `dl`, `pl`, `au`, `ba`, `se`, `doc`, `q` (queue), `h` (history).
 
-Run `ytdl` with no arguments in an interactive terminal to get a
-Questionary-driven menu instead of the raw CLI.
+Run `ytdl` with no arguments to open the guided download menu. Use the arrow
+keys and Enter to choose a single video, a playlist, or audio extraction
+(including MP3). Paste the YouTube URL when prompted. The menu checks the
+available video formats and resolutions and starts the download after you
+choose. For playlists with mixed resolutions, a quality marked “Up to” lets
+each video use the best resolution at or below that choice. Press Ctrl+C at a
+download prompt to return to the menu.
 
 ### Automation / scripting
 

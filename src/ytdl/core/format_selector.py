@@ -7,7 +7,42 @@ selector string rather than reimplementing format-ranking logic.
 
 from __future__ import annotations
 
+from typing import Any
+
 from ytdl.models import Quality
+
+_CONTAINER_EXTENSIONS = {
+    "mp4": ({"mp4"}, {"m4a", "mp4"}),
+    "webm": ({"webm"}, {"webm"}),
+    "mkv": (set(), set()),
+}
+
+
+def available_video_heights(formats: list[dict[str, Any]]) -> dict[str, set[int]]:
+    """Find output containers and source heights that can include both video and audio."""
+    available: dict[str, set[int]] = {}
+    for container, (video_exts, audio_exts) in _CONTAINER_EXTENSIONS.items():
+        has_separate_audio = any(
+            f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")
+            and (not audio_exts or f.get("ext") in audio_exts)
+            for f in formats
+        )
+        videos = [
+            f for f in formats if f.get("vcodec") not in (None, "none")
+            and (not video_exts or f.get("ext") in video_exts)
+            and (has_separate_audio or f.get("acodec") not in (None, "none"))
+        ]
+        if videos:
+            available[container] = {f["height"] for f in videos if f.get("height")}
+    return available
+
+
+def build_container_format_selector(quality: Quality, container: str) -> str:
+    video_exts, audio_exts = _CONTAINER_EXTENSIONS[container]
+    video = f"[ext={next(iter(video_exts))}]" if video_exts else ""
+    audio = f"[ext~='^({'|'.join(sorted(audio_exts))})$']" if audio_exts else ""
+    height = f"[height<={quality.height}]" if quality.height else ""
+    return f"bv*{video}{height}+ba{audio}/b{video}{height}"
 
 
 def build_format_selector(
