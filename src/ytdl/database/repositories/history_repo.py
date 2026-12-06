@@ -43,7 +43,9 @@ class HistoryRepository:
             (record.job_id, record.video_id, record.playlist_id, record.source_url,
              record.title, record.selected_quality, record.actual_quality,
              record.output_format, record.output_path, record.file_size,
-             record.status.value, record.completed_at, record.retry_count,
+             record.status.value,
+             record.completed_at.isoformat() if record.completed_at else None,
+             record.retry_count,
              record.error, record.profile),
         )
         self._conn.commit()
