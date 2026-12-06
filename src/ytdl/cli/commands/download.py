@@ -8,9 +8,10 @@ from rich.console import Console
 from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
-from ytdl.core.downloader import Downloader
+from ytdl.config.profiles import get_profile
+from ytdl.core.downloader import VALID_CONTAINERS, Downloader
 from ytdl.core.url_utils import extract_video_id, is_valid_youtube_url, normalize_url
-from ytdl.exceptions import YtdlError
+from ytdl.exceptions import ConfigError, YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
 from ytdl.ui.progress import DownloadProgress
@@ -23,7 +24,13 @@ _config = load_config()
 
 def download(
     urls: list[str] = typer.Argument(..., help="One or more YouTube video URLs"),
-    quality: Quality = typer.Option(_config.general.default_quality, "--quality", "-q"),
+    quality: Quality | None = typer.Option(None, "--quality", "-q"),
+    container: str | None = typer.Option(
+        None, "--format", help="Output container: " + "|".join(sorted(VALID_CONTAINERS)),
+    ),
+    profile: str | None = typer.Option(
+        None, "--profile", help="Apply a named profile (see `ytdl profile list`)",
+    ),
     output: Path = typer.Option(_config.general.output_directory, "--output", "-o"),
     format_id: str | None = typer.Option(None, "--format-id", help="Explicit yt-dlp format id"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be downloaded"),
@@ -37,6 +44,27 @@ def download(
     ),
 ) -> None:
     """Download one or more single YouTube videos."""
+    profile_settings: dict[str, str] = {}
+    if profile:
+        try:
+            profile_settings = get_profile(_config, profile)
+        except ConfigError as exc:
+            err_console.print(f"[red]Error:[/red] {exc}")
+            raise typer.Exit(exit_codes.INVALID_INPUT) from exc
+
+    # Precedence: explicit CLI flag > selected profile > config file default.
+    effective_quality = quality or Quality(
+        profile_settings.get("quality", _config.general.default_quality.value),
+    )
+    effective_container = container or profile_settings.get(
+        "format", _config.general.default_format,
+    )
+    if effective_container not in VALID_CONTAINERS:
+        err_console.print(
+            f"[red]Error:[/red] --format must be one of {', '.join(sorted(VALID_CONTAINERS))}",
+        )
+        raise typer.Exit(exit_codes.INVALID_INPUT)
+
     try:
         extra_opts = network_extra_opts(proxy, limit_rate)
     except ValueError as exc:
@@ -60,27 +88,30 @@ def download(
                 err_console.print(f"[red]Error:[/red] {exc}")
                 failures += 1
                 continue
-            console.print(f"[bold]{info.title}[/bold] ({info.id}) -> quality={quality.value}")
+            console.print(
+                f"[bold]{info.title}[/bold] ({info.id}) -> quality={effective_quality.value}",
+            )
             continue
 
         video_id = extract_video_id(normalized)
         if (
             video_id and not force and _config.download.skip_existing
-            and history.is_duplicate(video_id, quality.value, "mp4")
+            and history.is_duplicate(video_id, effective_quality.value, effective_container)
         ):
             console.print(
                 f"[yellow]Skipping[/yellow] {url}: already downloaded at "
-                f"{quality.value} (mp4) — use --force to re-download",
+                f"{effective_quality.value} ({effective_container}) — use --force to re-download",
             )
             continue
 
         try:
             with DownloadProgress() as progress:
                 result = downloader.download_video(
-                    normalized, quality=quality, format_id=format_id,
-                    output_dir=output, progress_hook=progress.hook,
+                    normalized, quality=effective_quality, format_id=format_id,
+                    container=effective_container, output_dir=output,
+                    progress_hook=progress.hook,
                 )
-            history.record_result(result, normalized, output_format="mp4")
+            history.record_result(result, normalized, output_format=effective_container)
             console.print(
                 f"[green]Downloaded[/green] {result.title} "
                 f"({result.actual_resolution or 'unknown resolution'}) -> {result.output_path}"

@@ -88,3 +88,28 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 - 37 new tests (160 total): `ytdlp_adapter.py`, `history_service.py`,
   `diagnostics.py`, `connection.py` (backup/restore), `clean.py`,
   `update_check.py`, and `PlaylistProgress` previously had none.
+
+### Phase 4.2 — Third completeness pass: logging, profiles, containers
+- Fixed: `[logging]` config existed but nothing in the codebase ever wrote
+  a log. `core/logging_setup.py` now configures a file-backed `ytdl`
+  logger from it, with sensitive URL query parameters (`token`, `key`,
+  `signature`, etc.) redacted before logging; `YtdlpAdapter` logs every
+  extraction/download attempt and outcome.
+- Fixed: download profiles could be created/listed/deleted but never
+  applied — `--profile` on `download`/`audio` was documented in the README
+  before it existed. Added `profile update`/`profile export` (the spec
+  calls for create/update/export/delete); precedence is CLI flag >
+  profile > config file default.
+- Fixed: `general.default_format` was defined but never read —
+  `merge_output_format` was hardcoded to `mp4` in every video download
+  path even though the `archive` built-in profile specifies `mkv`.
+  `download`/`playlist`/`clip` now take `--format mp4|mkv|webm|mov|avi`.
+  `profile create`/`update --format` sets the same field.
+  `history`/duplicate-detection records now use the actual container.
+- Fixed (test hygiene): once logging was wired into the root CLI callback,
+  every `CliRunner`-driven CLI test started writing real log files into
+  `~/Library/Logs/ytdl/` outside the project. `tests/conftest.py` adds an
+  autouse fixture redirecting `LOG_DIR` to a per-test tmp directory.
+- 16 new tests (176 total): `test_logging_setup.py` (new), profile
+  update/export in `test_profiles.py`, and CLI-level `--profile`/`--format`
+  precedence and validation tests in `test_cli.py`.

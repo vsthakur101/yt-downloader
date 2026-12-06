@@ -27,6 +27,8 @@ from ytdl.cli.commands.thumbnail import thumbnail
 from ytdl.cli.commands.transcript import transcript
 from ytdl.cli.commands.update import update
 from ytdl.cli.output import set_json_mode
+from ytdl.config.loader import load_config
+from ytdl.core.logging_setup import configure_logging
 
 console = Console()
 
@@ -87,6 +89,7 @@ def _root(
     ),
 ) -> None:
     set_json_mode(json_output)
+    configure_logging(load_config().logging)
     if ctx.invoked_subcommand is not None:
         return
     if sys.stdin.isatty() and sys.stdout.isatty():

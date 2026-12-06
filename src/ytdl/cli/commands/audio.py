@@ -8,9 +8,10 @@ from rich.console import Console
 from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
+from ytdl.config.profiles import get_profile
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import extract_video_id, is_valid_youtube_url, normalize_url
-from ytdl.exceptions import YtdlError
+from ytdl.exceptions import ConfigError, YtdlError
 from ytdl.services.history_service import HistoryService
 from ytdl.ui.progress import DownloadProgress, PlaylistProgress
 from ytdl.utils.network_opts import network_extra_opts
@@ -24,11 +25,14 @@ _VALID_FORMATS = {"mp3", "aac", "m4a", "wav", "flac", "opus", "ogg"}
 
 def audio(
     url: str = typer.Argument(..., help="YouTube video or playlist URL"),
-    audio_format: str = typer.Option(
-        _config.audio.format, "--format", "-f", help="|".join(sorted(_VALID_FORMATS)),
+    audio_format: str | None = typer.Option(
+        None, "--format", "-f", help="|".join(sorted(_VALID_FORMATS)),
     ),
-    bitrate: str = typer.Option(
-        _config.audio.bitrate, "--bitrate", "-b", help='e.g. "320k" or "best"',
+    bitrate: str | None = typer.Option(
+        None, "--bitrate", "-b", help='e.g. "320k" or "best"',
+    ),
+    profile: str | None = typer.Option(
+        None, "--profile", help="Apply a named profile (see `ytdl profile list`)",
     ),
     output: Path = typer.Option(_config.general.output_directory, "--output", "-o"),
     playlist: bool = typer.Option(False, "--playlist", help="Treat URL as a playlist"),
@@ -46,6 +50,17 @@ def audio(
     ),
 ) -> None:
     """Extract audio from a video (or playlist) without downloading full video streams."""
+    profile_settings: dict[str, str] = {}
+    if profile:
+        try:
+            profile_settings = get_profile(_config, profile)
+        except ConfigError as exc:
+            err_console.print(f"[red]Error:[/red] {exc}")
+            raise typer.Exit(exit_codes.INVALID_INPUT) from exc
+
+    audio_format = audio_format or profile_settings.get("audio_format", _config.audio.format)
+    bitrate = bitrate or profile_settings.get("bitrate", _config.audio.bitrate)
+
     if audio_format not in _VALID_FORMATS:
         err_console.print(f"[red]Unsupported audio format:[/red] {audio_format}")
         raise typer.Exit(exit_codes.INVALID_INPUT)

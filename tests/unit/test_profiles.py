@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from ytdl.config.loader import load_config
-from ytdl.config.profiles import create_profile, delete_profile, list_profiles
+from ytdl.config.profiles import create_profile, delete_profile, list_profiles, update_profile
 from ytdl.exceptions import ConfigError
 
 
@@ -42,3 +42,20 @@ def test_cannot_delete_builtin() -> None:
 def test_delete_unknown_profile_raises() -> None:
     with pytest.raises(ConfigError):
         delete_profile(_config(), "does-not-exist")
+
+
+def test_update_user_profile_merges_settings() -> None:
+    config = create_profile(_config(), "temp", {"quality": "480p"})
+    updated = update_profile(config, "temp", {"quality": "720p", "audio_format": "mp3"})
+    profile = list_profiles(updated)["temp"]
+    assert profile == {"quality": "720p", "audio_format": "mp3"}
+
+
+def test_cannot_update_builtin_profile() -> None:
+    with pytest.raises(ConfigError):
+        update_profile(_config(), "mobile", {"quality": "144p"})
+
+
+def test_cannot_update_unknown_profile() -> None:
+    with pytest.raises(ConfigError):
+        update_profile(_config(), "does-not-exist", {"quality": "144p"})

@@ -15,8 +15,10 @@ from ytdl import exit_codes
 from ytdl.cli.app import app
 from ytdl.cli.commands import audio as audio_cmd
 from ytdl.cli.commands import download as download_cmd
-from ytdl.cli.commands import history_cmd, queue_cmd
+from ytdl.cli.commands import history_cmd, profile_cmd, queue_cmd
 from ytdl.cli.commands import stats as stats_cmd
+from ytdl.config.loader import load_config as _real_load_config
+from ytdl.config.loader import save_config as _real_save_config
 from ytdl.models import DownloadResult
 from ytdl.services.history_service import HistoryService
 from ytdl.services.queue_service import QueueService
@@ -29,16 +31,19 @@ class _FakeDownloader:
 
     def __init__(self, *_a: object, **_k: object) -> None:
         self.calls = 0
+        self.last_kwargs: dict[str, object] = {}
 
-    def download_video(self, url: str, **_kwargs: object) -> DownloadResult:
+    def download_video(self, url: str, **kwargs: object) -> DownloadResult:
         self.calls += 1
+        self.last_kwargs = kwargs
         return DownloadResult(
             video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp4"),
             requested_quality="best", actual_resolution="144p", success=True,
         )
 
-    def download_audio(self, url: str, **_kwargs: object) -> DownloadResult:
+    def download_audio(self, url: str, **kwargs: object) -> DownloadResult:
         self.calls += 1
+        self.last_kwargs = kwargs
         return DownloadResult(
             video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp3"),
             requested_quality="mp3@320k", success=True,
@@ -349,3 +354,102 @@ def test_clean_dry_run_overrides_confirm(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "Dry run" in result.stdout
     assert (tmp_path / "video.mp4.part").exists()
+
+
+def test_download_rejects_bad_container_format(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = _FakeDownloader()
+    monkeypatch.setattr(download_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(
+        app, ["download", _ME_AT_THE_ZOO, "--format", "exe"],
+    )
+
+    assert result.exit_code == exit_codes.INVALID_INPUT
+    assert fake.calls == 0
+
+
+def test_download_applies_profile_quality_and_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(download_cmd, "HistoryService", lambda: HistoryService(tmp_path / "h.db"))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(download_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(app, ["download", _ME_AT_THE_ZOO, "--profile", "archive"])
+
+    assert result.exit_code == 0
+    assert fake.calls == 1
+    assert fake.last_kwargs["container"] == "mkv"
+
+
+def test_download_cli_flag_overrides_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(download_cmd, "HistoryService", lambda: HistoryService(tmp_path / "h.db"))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(download_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(
+        app, ["download", _ME_AT_THE_ZOO, "--profile", "archive", "--format", "webm"],
+    )
+
+    assert result.exit_code == 0
+    assert fake.last_kwargs["container"] == "webm"
+
+
+def test_download_unknown_profile_errors() -> None:
+    result = runner.invoke(app, ["download", _ME_AT_THE_ZOO, "--profile", "does-not-exist"])
+
+    assert result.exit_code == exit_codes.INVALID_INPUT
+    assert "Unknown profile" in result.output
+
+
+def test_audio_applies_profile_format_and_bitrate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(audio_cmd, "HistoryService", lambda: HistoryService(tmp_path / "h.db"))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(audio_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(app, ["audio", _ME_AT_THE_ZOO, "--profile", "podcast"])
+
+    assert result.exit_code == 0
+    assert fake.last_kwargs["audio_format"] == "mp3"
+    assert fake.last_kwargs["bitrate"] == "128k"
+
+
+def _patch_profile_config(monkeypatch: pytest.MonkeyPatch, config_file: Path) -> None:
+    """profile_cmd reads/writes via the real CONFIG_FILE by default; redirect
+    both to a tmp_path-backed file so these tests never touch the user's own
+    config, matching the hermetic-test rule used elsewhere in this file."""
+    monkeypatch.setattr(profile_cmd, "load_config", lambda: _real_load_config(config_file))
+    monkeypatch.setattr(
+        profile_cmd, "save_config", lambda cfg: _real_save_config(cfg, config_file),
+    )
+
+
+def test_profile_update_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_profile_config(monkeypatch, tmp_path / "config.toml")
+    result = runner.invoke(app, ["profile", "create", "temp-cli", "--quality", "480p"])
+    assert result.exit_code == 0
+
+    result = runner.invoke(app, ["profile", "update", "temp-cli", "--quality", "720p"])
+    assert result.exit_code == 0
+    assert "Updated profile" in result.stdout
+
+
+def test_profile_update_unknown_profile_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_profile_config(monkeypatch, tmp_path / "config.toml")
+    result = runner.invoke(app, ["profile", "update", "does-not-exist", "--quality", "720p"])
+    assert result.exit_code == exit_codes.INVALID_INPUT
+
+
+def test_profile_export_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_profile_config(monkeypatch, tmp_path / "config.toml")
+    output = tmp_path / "mobile.json"
+    result = runner.invoke(app, ["profile", "export", "mobile", "--output", str(output)])
+
+    assert result.exit_code == 0
+    assert json.loads(output.read_text()) == {"mobile": {"quality": "480p", "format": "mp4"}}

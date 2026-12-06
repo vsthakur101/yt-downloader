@@ -21,6 +21,7 @@ from ytdl.utils.vtt import TranscriptSegment, parse_vtt
 ProgressHook = Callable[[dict[str, Any]], None]
 
 DEFAULT_OUTPUT_DIR = Path.home() / "Downloads" / "YouTube"
+VALID_CONTAINERS = {"mp4", "mkv", "webm", "mov", "avi"}
 
 
 def _subtitle_tracks_from_raw(raw: dict[str, Any]) -> list[SubtitleTrack]:
@@ -99,6 +100,7 @@ class Downloader:
         url: str,
         quality: Quality = Quality.BEST,
         format_id: str | None = None,
+        container: str = "mp4",
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         progress_hook: ProgressHook | None = None,
         embed_subtitles: bool = False,
@@ -108,7 +110,7 @@ class Downloader:
     ) -> DownloadResult:
         selector = build_format_selector(quality=quality, format_id=format_id)
         outtmpl = str(output_dir / "Videos" / "%(title)s [%(id)s].%(ext)s")
-        extra_opts: dict[str, Any] = {"merge_output_format": "mp4"}
+        extra_opts: dict[str, Any] = {"merge_output_format": container}
         postprocessors: list[dict[str, Any]] = []
         if embed_subtitles:
             extra_opts["writesubtitles"] = True
@@ -183,13 +185,14 @@ class Downloader:
         end: float,
         quality: Quality = Quality.BEST,
         frame_accurate: bool = False,
+        container: str = "mp4",
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         progress_hook: ProgressHook | None = None,
     ) -> DownloadResult:
         selector = build_format_selector(quality=quality)
         outtmpl = str(output_dir / "Clips" / "%(title)s [%(id)s] (clip).%(ext)s")
         extra_opts = {
-            "merge_output_format": "mp4",
+            "merge_output_format": container,
             **YtdlpAdapter.clip_range_opts(start, end, frame_accurate),
         }
         raw = self._adapter.download(
@@ -288,6 +291,7 @@ class Downloader:
         url: str,
         quality: Quality = Quality.BEST,
         items: str | None = None,
+        container: str = "mp4",
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         workers: int = 1,
         progress_hook: ProgressHook | None = None,
@@ -323,7 +327,7 @@ class Downloader:
             try:
                 raw = self._adapter.download(
                     video_url, selector, outtmpl, progress_hook=progress_hook,
-                    extra_opts={"merge_output_format": "mp4"},
+                    extra_opts={"merge_output_format": container},
                 )
                 return _result_from_raw(raw, requested_quality=quality.value)
             except YtdlError as exc:

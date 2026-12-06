@@ -121,9 +121,10 @@ ytdl --show-completion      # print instead of install
 ytdl download "URL" --quality 1080p
 ytdl download "URL1" "URL2" --dry-run
 ytdl download "URL" --force   # re-download even if this quality/format is already in history
+ytdl download "URL" --format mkv   # output container: mp4|mkv|webm|mov|avi
 
 # Playlist (parallel, bounded workers)
-ytdl playlist "URL" --items "1-5,8" --workers 4
+ytdl playlist "URL" --items "1-5,8" --workers 4 --format mkv
 
 # Audio only (single video or playlist)
 ytdl audio "URL" --format mp3 --bitrate 320k
@@ -165,8 +166,9 @@ ytdl stats
 
 # Config and profiles
 ytdl config show / set quality 1080p / reset
-ytdl profile list / create mobile
-ytdl download "URL" --profile mobile
+ytdl profile list / create mobile / update mobile --quality 720p / export mobile -o mobile.json
+ytdl download "URL" --profile mobile   # CLI flags still win over the profile's own values
+ytdl audio "URL" --profile podcast
 
 # Maintenance
 ytdl doctor                 # add --network to also check youtube.com reachability
@@ -214,8 +216,17 @@ path and values; the schema (`src/ytdl/config/models.py`) uses
 loudly instead of being silently ignored.
 
 Built-in download profiles (`ytdl profile list`): mobile, standard, hd,
-ultra, maximum, music, podcast, storage-saver, study, archive. Create your
-own with `ytdl profile create <name>`.
+ultra, maximum, music, podcast, storage-saver, study, archive. Create,
+update, export (as JSON) or delete your own with `ytdl profile
+create/update/export/delete <name>`. Precedence when a profile is applied
+via `--profile`: explicit CLI flags > the profile's settings > the config
+file's defaults.
+
+`[logging]` controls a structured log written to the OS-appropriate log
+directory (`~/Library/Logs/ytdl/ytdl.log` on macOS): `level` (Python
+logging level name) and `save_to_file` (false disables file logging
+entirely). Sensitive query-string parameters (`token`, `key`, `signature`,
+`password`, etc.) are redacted from any URL before it's logged.
 
 ## Development setup
 
@@ -241,8 +252,8 @@ make build   # uv build — sdist + wheel, also run in CI
 make audit   # pip-audit against the resolved dependency set
 ```
 
-160 tests, all passing; `ruff check` and `mypy --strict` both clean across
-60 source files. Overall line coverage is 73%, deliberately uneven:
+176 tests, all passing; `ruff check` and `mypy --strict` both clean across
+61 source files. Overall line coverage is 75%, deliberately uneven:
 `core/`, `services/`, `database/`, `config/`, `utils/`, and `models.py` —
 the actual logic — sit at 85-100% (`adapters/ytdlp_adapter.py` 90%,
 `database/connection.py` 100%, `services/history_service.py` 98%,
@@ -287,6 +298,18 @@ these real bugs were actually found and fixed:
 - `PlaylistProgress`'s Live display left the cursor mid-line on exit,
   running its last footer line into the next `console.print` — fixed with
   a trailing blank line in the footer.
+- `general.default_format` and `[logging]` were both defined in the config
+  schema but never read anywhere — output container was hardcoded to mp4
+  everywhere, and no log file was ever written despite the config section
+  existing. Both are now wired through.
+- Download profiles could be created, listed and deleted, but nothing ever
+  applied one: `--profile` on `download`/`audio` was documented in this
+  README before it existed. Fixed, along with the missing `profile
+  update`/`profile export` subcommands.
+- A `CliRunner`-driven test now runs the full app, including the root
+  callback that configures logging — without `tests/conftest.py`
+  redirecting `LOG_DIR` per test, every `pytest` run was silently writing
+  log files into the real `~/Library/Logs/ytdl/` outside the project.
 
 ## Security considerations
 
@@ -349,3 +372,13 @@ these real bugs were actually found and fixed:
   network.
 - CLI happy-path test coverage is light outside argument validation and
   `--json` shape checks; see **Testing** above.
+- "Export batch metadata as CSV" (spec section 6) isn't implemented for
+  actual video metadata — `history export --format csv` exports download
+  *history* rows (title/status/path), not full per-video metadata
+  (description, tags, codecs, chapters, etc.); `info --save-json` only
+  covers one video at a time.
+- `profile update`/`profile create` cover `quality`, `format`,
+  `audio_format`, and `bitrate`; a profile's `subtitles` field (used by the
+  `study`/`archive` built-ins) can only be set by hand-editing the config
+  file's `[profiles.<name>]` table — `download`/`audio` don't read it
+  either, since subtitle embedding isn't exposed as a profile setting.

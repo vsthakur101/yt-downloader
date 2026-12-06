@@ -6,6 +6,7 @@ hooks (dicts with machine-readable keys, not scraped terminal text) directly.
 
 from __future__ import annotations
 
+import logging
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -14,9 +15,12 @@ from typing import Any, cast
 import yt_dlp
 
 from ytdl.config.loader import load_config
+from ytdl.core.logging_setup import LOGGER_NAME, redact_url
 from ytdl.exceptions import DownloadFailedError, ExtractionError
 
 ProgressHook = Callable[[dict[str, Any]], None]
+
+logger = logging.getLogger(LOGGER_NAME)
 
 
 def _with_disk_space_check(output_template: str, inner: ProgressHook | None) -> ProgressHook:
@@ -60,9 +64,12 @@ class YtdlpAdapter:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=download)
         except yt_dlp.utils.DownloadError as exc:
+            logger.warning("extraction failed for %s: %s", redact_url(url), exc)
             raise ExtractionError(str(exc)) from exc
         if info is None:
+            logger.warning("extraction returned no info for %s", redact_url(url))
             raise ExtractionError(f"No information could be extracted for {url}")
+        logger.debug("extracted info for %s", redact_url(url))
         return cast("dict[str, Any]", info)
 
     def download(
@@ -95,9 +102,12 @@ class YtdlpAdapter:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=True)
         except yt_dlp.utils.DownloadError as exc:
+            logger.error("download failed for %s: %s", redact_url(url), exc)
             raise DownloadFailedError(str(exc)) from exc
         if info is None:
+            logger.error("download produced no result for %s", redact_url(url))
             raise DownloadFailedError(f"Download produced no result for {url}")
+        logger.info("downloaded %s", redact_url(url))
         return cast("dict[str, Any]", info)
 
     @staticmethod

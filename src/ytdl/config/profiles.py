@@ -42,6 +42,16 @@ def create_profile(config: AppConfig, name: str, settings: dict[str, str]) -> Ap
     return updated
 
 
+def update_profile(config: AppConfig, name: str, settings: dict[str, str]) -> AppConfig:
+    if name in BUILTIN_PROFILES:
+        raise ConfigError(f"Cannot modify built-in profile: {name}")
+    if name not in config.profiles:
+        raise ConfigError(f"Unknown profile: {name}")
+    updated = config.model_copy(deep=True)
+    updated.profiles[name] = {**updated.profiles[name], **settings}
+    return updated
+
+
 def delete_profile(config: AppConfig, name: str) -> AppConfig:
     if name in BUILTIN_PROFILES:
         raise ConfigError(f"Cannot delete built-in profile: {name}")
