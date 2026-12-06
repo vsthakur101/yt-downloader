@@ -182,13 +182,21 @@ ytdl --version
 Short, hidden aliases exist for the commands above you'll type most:
 `dl`, `pl`, `au`, `ba`, `se`, `doc`, `q` (queue), `h` (history).
 
-Run `ytdl` with no arguments to open the guided download menu. Use the arrow
-keys and Enter to choose a single video, a playlist, or audio extraction
-(including MP3). Paste the YouTube URL when prompted. The menu checks the
-available video formats and resolutions and starts the download after you
-choose. For playlists with mixed resolutions, a quality marked “Up to” lets
-each video use the best resolution at or below that choice. Press Ctrl+C at a
-download prompt to return to the menu.
+Run `uv run ytdl` from the project directory, or `ytdl` if installed, to open
+the guided download menu. Use the arrow keys and Enter to choose a single
+video, a playlist, or audio extraction (including MP3). Paste the YouTube URL
+when prompted. The menu checks available video formats and resolutions and
+starts the download after you choose. For playlists with mixed resolutions,
+a quality marked “Up to” lets each video use the best resolution at or below
+that choice. Press Ctrl+C at a download prompt to return to the menu.
+
+The same menu includes captions, clips, thumbnails, search, batch downloads,
+playlist sync, the queue, history, profiles, settings, and maintenance. Pick a
+task, enter the required inputs, then select **Run**. You can change optional
+settings first or open **Show command help** for the full flag reference. To
+download part of a playlist, choose **Batch, sync and advanced downloads**,
+then **Download a playlist with advanced options** and set **Items** (for
+example, `1-5,8`).
 
 ### Automation / scripting
 

@@ -11,7 +11,7 @@ from rich.console import Console
 
 from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
-from ytdl.cli.commands.doctor import doctor
+from ytdl.cli.interactive_commands import AUDIO_FORMAT_CHOICES, COMMAND_MENUS, run_command_menu
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.core.format_selector import available_video_heights
@@ -27,9 +27,7 @@ console = Console()
 _VIDEO = "Download a single video"
 _PLAYLIST = "Download a playlist"
 _AUDIO = "Extract audio (MP3 and more)"
-_DIAGNOSTICS = "System diagnostics"
 _EXIT = "Exit"
-_AUDIO_FORMATS = ["mp3", "m4a", "aac", "opus", "flac", "wav"]
 
 
 def _ask_url(playlist: bool) -> str | None:
@@ -118,7 +116,7 @@ def _guided_download(action: str) -> None:
             return {}
         return available_video_heights(video.get("formats") or [])
 
-    with console.status("Checking YouTube for available formats…"):
+    with console.status("Checking YouTube for available formats…") as status:
         options = {"extract_flat": "in_playlist"} if playlist else {"noplaylist": True}
         info = adapter.extract_info(url, download=False, extra_opts=options)
         entries = [entry for entry in (info.get("entries") or []) if entry] if playlist else []
@@ -132,8 +130,12 @@ def _guided_download(action: str) -> None:
                     entry.get("url") or f"https://www.youtube.com/watch?v={entry['id']}"
                     for entry in entries if entry.get("url") or entry.get("id")
                 ]
+                status.update(f"Checking formats for {len(video_urls)} playlist videos…")
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    sources = [source for source in pool.map(inspect_video, video_urls) if source]
+                    for checked, source in enumerate(pool.map(inspect_video, video_urls), start=1):
+                        if source:
+                            sources.append(source)
+                        status.update(f"Checking formats ({checked}/{len(video_urls)} videos)…")
             else:
                 source_formats = available_video_heights(info.get("formats") or [])
                 if source_formats:
@@ -145,8 +147,8 @@ def _guided_download(action: str) -> None:
     if audio:
         audio_format = questionary.select(
             "Save audio as",
-            choices=[questionary.Choice(fmt.upper(), value=fmt) for fmt in _AUDIO_FORMATS],
-            default=config.audio.format if config.audio.format in _AUDIO_FORMATS else "mp3",
+            choices=[questionary.Choice(fmt.upper(), value=fmt) for fmt in AUDIO_FORMAT_CHOICES],
+            default=config.audio.format if config.audio.format in AUDIO_FORMAT_CHOICES else "mp3",
         ).ask()
         if audio_format is None:
             return
@@ -213,14 +215,14 @@ def run_interactive_menu() -> None:
     while True:
         choice = questionary.select(
             "What would you like to do?",
-            choices=[_VIDEO, _PLAYLIST, _AUDIO, _DIAGNOSTICS, _EXIT],
+            choices=[_VIDEO, _PLAYLIST, _AUDIO, *COMMAND_MENUS, _EXIT],
             instruction="(↑/↓ to move, Enter to select)",
         ).ask()
         if choice is None or choice == _EXIT:
             break
         try:
-            if choice == _DIAGNOSTICS:
-                doctor()
+            if choice in COMMAND_MENUS:
+                run_command_menu(choice)
             else:
                 _guided_download(choice)
         except typer.Exit:
