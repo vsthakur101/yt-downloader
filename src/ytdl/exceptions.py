@@ -19,3 +19,7 @@ class ExtractionError(YtdlError):
 
 class DownloadFailedError(YtdlError):
     pass
+
+
+class ConfigError(YtdlError):
+    pass

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
@@ -63,3 +64,56 @@ class DownloadResult(BaseModel):
     file_size: int | None = None
     success: bool
     error: str | None = None
+
+
+class JobStatus(StrEnum):
+    PENDING = "pending"
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+    PAUSED = "paused"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    SKIPPED = "skipped"
+
+
+class MediaKind(StrEnum):
+    VIDEO = "video"
+    AUDIO = "audio"
+    PLAYLIST = "playlist"
+
+
+class QueueJob(BaseModel):
+    id: int | None = None
+    url: str
+    kind: MediaKind = MediaKind.VIDEO
+    quality: str = Quality.BEST.value
+    output_dir: str
+    status: JobStatus = JobStatus.PENDING
+    priority: int = 0
+    retry_count: int = 0
+    max_retries: int = 3
+    error: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class HistoryRecord(BaseModel):
+    id: int | None = None
+    job_id: int | None = None
+    video_id: str
+    playlist_id: str | None = None
+    source_url: str
+    title: str
+    selected_quality: str
+    actual_quality: str | None = None
+    output_format: str
+    output_path: str
+    file_size: int | None = None
+    status: JobStatus
+    created_at: datetime
+    completed_at: datetime | None = None
+    retry_count: int = 0
+    error: str | None = None
+    profile: str | None = None

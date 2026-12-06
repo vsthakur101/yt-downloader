@@ -43,6 +43,7 @@ class YtdlpAdapter:
             "outtmpl": output_template,
             "quiet": True,
             "no_warnings": True,
+            "noprogress": True,
             "continuedl": True,
             "retries": 5,
             "fragment_retries": 5,
