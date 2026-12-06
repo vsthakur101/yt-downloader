@@ -1,20 +1,18 @@
-import sqlite3
 import threading
+from pathlib import Path
 
 import pytest
 
-from ytdl.database.migrations import apply_migrations
 from ytdl.exceptions import DownloadFailedError
 from ytdl.models import DownloadResult, JobStatus
 from ytdl.services.queue_service import QueueService, _cancel_aware_hook
 
 
 @pytest.fixture
-def conn() -> sqlite3.Connection:
-    c = sqlite3.connect(":memory:")
-    c.row_factory = sqlite3.Row
-    apply_migrations(c)
-    return c
+def db_path(tmp_path: Path) -> Path:
+    # A real file, not ":memory:": worker threads each open their own
+    # connection to it, which an in-memory DB cannot share across threads.
+    return tmp_path / "queue.db"
 
 
 class _FakeDownloader:
@@ -41,16 +39,16 @@ class _FakeDownloader:
         return [self.download_video(*a, **k)]  # type: ignore[arg-type]
 
 
-def test_add_deduplicates_pending(conn: sqlite3.Connection) -> None:
-    service = QueueService(conn, downloader=_FakeDownloader())
+def test_add_deduplicates_pending(db_path: Path) -> None:
+    service = QueueService(db_path, downloader=_FakeDownloader())
     j1 = service.add("https://x")
     j2 = service.add("https://x")
     assert j1.id == j2.id
 
 
-def test_start_completes_job(conn: sqlite3.Connection) -> None:
+def test_start_completes_job(db_path: Path) -> None:
     downloader = _FakeDownloader()
-    service = QueueService(conn, downloader=downloader)
+    service = QueueService(db_path, downloader=downloader)
     service.add("https://x")
     service.start(max_workers=2)
     jobs = service.list()
@@ -58,9 +56,9 @@ def test_start_completes_job(conn: sqlite3.Connection) -> None:
     assert downloader.calls == 1
 
 
-def test_start_retries_then_fails(conn: sqlite3.Connection) -> None:
+def test_start_retries_then_fails(db_path: Path) -> None:
     downloader = _FakeDownloader(fail=True)
-    service = QueueService(conn, downloader=downloader)
+    service = QueueService(db_path, downloader=downloader)
     job = service.add("https://x")
     assert job.id is not None
     for _ in range(job.max_retries + 1):
@@ -78,16 +76,16 @@ def test_cancel_aware_hook_raises_when_event_set() -> None:
         hook({"status": "downloading"})
 
 
-def test_pause_of_pending_job_marks_paused(conn: sqlite3.Connection) -> None:
-    service = QueueService(conn, downloader=_FakeDownloader())
+def test_pause_of_pending_job_marks_paused(db_path: Path) -> None:
+    service = QueueService(db_path, downloader=_FakeDownloader())
     job = service.add("https://x")
     service.pause(job.id)  # type: ignore[arg-type]
     assert service.list()[0].status == JobStatus.PAUSED
 
 
-def test_retry_requeues_failed_job(conn: sqlite3.Connection) -> None:
+def test_retry_requeues_failed_job(db_path: Path) -> None:
     downloader = _FakeDownloader(fail=True)
-    service = QueueService(conn, downloader=downloader)
+    service = QueueService(db_path, downloader=downloader)
     job = service.add("https://x")
     for _ in range(job.max_retries + 1):
         service.start(max_workers=1)

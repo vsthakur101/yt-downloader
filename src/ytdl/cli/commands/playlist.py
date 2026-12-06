@@ -9,7 +9,6 @@ from ytdl import exit_codes
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
-from ytdl.database.connection import get_connection
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
@@ -47,7 +46,7 @@ def playlist(
         err_console.print(f"[red]Failed:[/red] {exc}")
         raise typer.Exit(exit_codes.DOWNLOAD_FAILED) from exc
 
-    history = HistoryService(get_connection())
+    history = HistoryService()
     for result in results:
         if result.success:
             history.record_result(result, normalized, output_format="mp4")

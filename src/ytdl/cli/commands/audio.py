@@ -9,7 +9,6 @@ from ytdl import exit_codes
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
-from ytdl.database.connection import get_connection
 from ytdl.exceptions import YtdlError
 from ytdl.services.history_service import HistoryService
 from ytdl.ui.progress import DownloadProgress
@@ -51,5 +50,5 @@ def audio(
         err_console.print(f"[red]Failed:[/red] {exc}")
         raise typer.Exit(exit_codes.DOWNLOAD_FAILED) from exc
 
-    HistoryService(get_connection()).record_result(result, normalized, output_format=audio_format)
+    HistoryService().record_result(result, normalized, output_format=audio_format)
     console.print(f"[green]Extracted audio[/green] {result.title} -> {result.output_path}")

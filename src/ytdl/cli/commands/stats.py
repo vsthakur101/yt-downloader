@@ -3,7 +3,6 @@ from __future__ import annotations
 from rich.console import Console
 from rich.table import Table
 
-from ytdl.database.connection import get_connection
 from ytdl.services.history_service import HistoryService
 
 console = Console()
@@ -11,7 +10,7 @@ console = Console()
 
 def stats() -> None:
     """Show aggregate download statistics."""
-    data = HistoryService(get_connection()).stats()
+    data = HistoryService().stats()
     table = Table(show_header=False)
     table.add_row("Total downloads", str(data["total"]))
     table.add_row("Completed", str(data["completed"] or 0))

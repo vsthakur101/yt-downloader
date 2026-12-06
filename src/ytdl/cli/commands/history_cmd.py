@@ -7,7 +7,6 @@ from rich.console import Console
 from rich.table import Table
 
 from ytdl import exit_codes
-from ytdl.database.connection import get_connection
 from ytdl.models import JobStatus
 from ytdl.services.history_service import HistoryService
 from ytdl.services.queue_service import QueueService
@@ -19,7 +18,7 @@ history_app = typer.Typer(help="Search and manage download history.")
 
 
 def _service() -> HistoryService:
-    return HistoryService(get_connection())
+    return HistoryService()
 
 
 @history_app.command("list")
@@ -69,7 +68,7 @@ def retry_failed() -> None:
     if not failed:
         console.print("No failed downloads to retry.")
         return
-    queue = QueueService(get_connection())
+    queue = QueueService()
     for record in failed:
         queue.add(record.source_url)
     console.print(f"[green]Re-queued {len(failed)} failed downloads.[/green]")

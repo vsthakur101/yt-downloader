@@ -7,7 +7,6 @@ from rich.table import Table
 from ytdl import exit_codes
 from ytdl.config.loader import load_config
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
-from ytdl.database.connection import get_connection
 from ytdl.models import JobStatus, MediaKind, Quality
 from ytdl.services.queue_service import QueueService
 from ytdl.ui.progress import DownloadProgress
@@ -19,7 +18,7 @@ queue_app = typer.Typer(help="Manage the persistent download queue.")
 
 
 def _service() -> QueueService:
-    return QueueService(get_connection())
+    return QueueService()
 
 
 @queue_app.command("add")

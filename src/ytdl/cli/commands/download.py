@@ -9,7 +9,6 @@ from ytdl import exit_codes
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
-from ytdl.database.connection import get_connection
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
@@ -29,7 +28,7 @@ def download(
 ) -> None:
     """Download one or more single YouTube videos."""
     downloader = Downloader()
-    history = HistoryService(get_connection())
+    history = HistoryService()
     failures = 0
 
     for url in urls:
