@@ -23,3 +23,7 @@ class DownloadFailedError(YtdlError):
 
 class ConfigError(YtdlError):
     pass
+
+
+class JobCancelledError(YtdlError):
+    """Raised from a progress hook to cooperatively abort an in-flight download."""
