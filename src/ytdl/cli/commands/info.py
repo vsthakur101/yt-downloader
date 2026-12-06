@@ -8,9 +8,11 @@ from rich.table import Table
 
 from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
+from ytdl.cli.output import emit, is_json_mode
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
 from ytdl.exceptions import YtdlError
+from ytdl.models import VideoInfo
 
 console = Console()
 err_console = Console(stderr=True)
@@ -33,6 +35,20 @@ def info(
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(exit_codes.DOWNLOAD_FAILED) from exc
 
+    if is_json_mode():
+        emit(video.model_dump(mode="json"))
+    else:
+        _print_info_table(video)
+
+    if save_json:
+        save_json.write_text(video.model_dump_json(indent=2))
+        console.print(f"[green]Saved metadata[/green] -> {save_json}")
+    if save_description:
+        save_description.write_text(video.description or "")
+        console.print(f"[green]Saved description[/green] -> {save_description}")
+
+
+def _print_info_table(video: VideoInfo) -> None:
     table = Table(show_header=False)
     table.add_row("Title", video.title)
     table.add_row("ID", video.id)
@@ -49,13 +65,6 @@ def info(
     if video.is_playlist:
         table.add_row("Playlist items", str(video.playlist_count or "-"))
     console.print(table)
-
-    if save_json:
-        save_json.write_text(video.model_dump_json(indent=2))
-        console.print(f"[green]Saved metadata[/green] -> {save_json}")
-    if save_description:
-        save_description.write_text(video.description or "")
-        console.print(f"[green]Saved description[/green] -> {save_description}")
 
 
 def formats(url: str = typer.Argument(..., help="YouTube video URL")) -> None:

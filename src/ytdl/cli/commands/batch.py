@@ -7,6 +7,7 @@ from rich.console import Console
 
 from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
+from ytdl.cli.output import emit, is_json_mode
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.exceptions import YtdlError
@@ -47,24 +48,31 @@ def batch(
 
     output_dir = output or _config.general.output_directory
     downloader = Downloader(YtdlpAdapter(extra_opts=extra_opts) if extra_opts else None)
+    json_mode = is_json_mode()
+    status_console = err_console if json_mode else console
     failed: list[str] = []
-    console.print(f"Downloading {len(valid_urls)} URLs...")
+    succeeded_urls: list[str] = []
+    status_console.print(f"Downloading {len(valid_urls)} URLs...")
     for i, url in enumerate(valid_urls, start=1):
-        console.print(f"[{i}/{len(valid_urls)}] {url}")
+        status_console.print(f"[{i}/{len(valid_urls)}] {url}")
         try:
             with DownloadProgress() as progress:
                 downloader.download_video(
                     url, quality=quality, output_dir=output_dir, progress_hook=progress.hook,
                 )
+            succeeded_urls.append(url)
         except YtdlError as exc:
             err_console.print(f"[red]Failed:[/red] {url}: {exc}")
             failed.append(url)
 
-    succeeded = len(valid_urls) - len(failed)
-    console.print(f"[green]{succeeded}/{len(valid_urls)} downloaded[/green]")
+    succeeded = len(succeeded_urls)
+    if json_mode:
+        emit({"total": len(valid_urls), "succeeded": succeeded_urls, "failed": failed})
+    else:
+        console.print(f"[green]{succeeded}/{len(valid_urls)} downloaded[/green]")
     if failed and retry_file:
         retry_file.write_text("\n".join(failed) + "\n")
-        console.print(f"Failed URLs written to {retry_file}")
+        status_console.print(f"Failed URLs written to {retry_file}")
     if failed:
         raise typer.Exit(
             exit_codes.DOWNLOAD_FAILED if not succeeded else exit_codes.PARTIAL_SUCCESS,

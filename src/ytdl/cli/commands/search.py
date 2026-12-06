@@ -7,6 +7,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ytdl import exit_codes
+from ytdl.cli.output import emit, is_json_mode
 from ytdl.config.loader import load_config
 from ytdl.core.discovery import search_videos
 from ytdl.core.downloader import Downloader
@@ -35,6 +36,10 @@ def search(
     except YtdlError as exc:
         err_console.print(f"[red]Error:[/red] {exc}")
         raise typer.Exit(exit_codes.DOWNLOAD_FAILED) from exc
+
+    if is_json_mode():
+        emit([r.model_dump(mode="json") for r in results])
+        return
 
     if not results:
         console.print("No results found.")

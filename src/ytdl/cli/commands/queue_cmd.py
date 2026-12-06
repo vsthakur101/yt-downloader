@@ -5,6 +5,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ytdl import exit_codes
+from ytdl.cli.output import emit, is_json_mode
 from ytdl.config.loader import load_config
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
 from ytdl.models import JobStatus, MediaKind, Quality
@@ -40,6 +41,9 @@ def add(
 def list_(status: JobStatus | None = typer.Option(None, "--status")) -> None:
     """List queued jobs, optionally filtered by status."""
     jobs = _service().list(status)
+    if is_json_mode():
+        emit([job.model_dump(mode="json") for job in jobs])
+        return
     table = Table("ID", "Status", "Kind", "Quality", "Retries", "URL")
     for job in jobs:
         table.add_row(

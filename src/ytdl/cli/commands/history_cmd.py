@@ -7,6 +7,7 @@ from rich.console import Console
 from rich.table import Table
 
 from ytdl import exit_codes
+from ytdl.cli.output import emit, is_json_mode
 from ytdl.models import JobStatus
 from ytdl.services.history_service import HistoryService
 from ytdl.services.queue_service import QueueService
@@ -28,6 +29,9 @@ def list_(
 ) -> None:
     """List recent downloads, newest first."""
     records = _service().search(status=status, limit=limit)
+    if is_json_mode():
+        emit([r.model_dump(mode="json") for r in records])
+        return
     table = Table("ID", "Title", "Quality", "Format", "Status", "Created")
     for r in records:
         table.add_row(
@@ -41,6 +45,9 @@ def list_(
 def search(query: str = typer.Argument(...)) -> None:
     """Search download history by title."""
     records = _service().search(query=query)
+    if is_json_mode():
+        emit([r.model_dump(mode="json") for r in records])
+        return
     table = Table("ID", "Title", "Status", "Output path")
     for r in records:
         table.add_row(str(r.id), r.title[:50], r.status.value, r.output_path)

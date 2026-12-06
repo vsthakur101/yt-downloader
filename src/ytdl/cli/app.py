@@ -25,6 +25,7 @@ from ytdl.cli.commands.sync import sync
 from ytdl.cli.commands.thumbnail import thumbnail
 from ytdl.cli.commands.transcript import transcript
 from ytdl.cli.commands.update import update
+from ytdl.cli.output import set_json_mode
 
 console = Console()
 
@@ -79,7 +80,11 @@ def _root(
     version: bool = typer.Option(
         False, "--version", callback=_version_callback, is_eager=True,
     ),
+    json_output: bool = typer.Option(
+        False, "--json", help="Emit machine-readable JSON to stdout; logs go to stderr",
+    ),
 ) -> None:
+    set_json_mode(json_output)
     if ctx.invoked_subcommand is not None:
         return
     if sys.stdin.isatty() and sys.stdout.isatty():
