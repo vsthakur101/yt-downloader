@@ -106,6 +106,15 @@ class HistoryRepository:
     def failed(self) -> list[HistoryRecord]:
         return self.search(status=JobStatus.FAILED, limit=1000)
 
+    def completed_video_ids(self, selected_quality: str, output_format: str) -> set[str]:
+        """Used by `sync` to skip videos already downloaded at this quality/format."""
+        rows = self._conn.execute(
+            """SELECT video_id FROM download_history
+               WHERE selected_quality = ? AND output_format = ? AND status = 'completed'""",
+            (selected_quality, output_format),
+        ).fetchall()
+        return {r[0] for r in rows}
+
     def stats(self) -> dict[str, int]:
         row = self._conn.execute(
             """SELECT

@@ -8,6 +8,8 @@ from rich.console import Console
 from ytdl import __version__
 from ytdl.cli.commands.audio import audio
 from ytdl.cli.commands.batch import batch
+from ytdl.cli.commands.channel import channel
+from ytdl.cli.commands.clip import clip
 from ytdl.cli.commands.config_cmd import config_app
 from ytdl.cli.commands.doctor import doctor
 from ytdl.cli.commands.download import download
@@ -16,7 +18,12 @@ from ytdl.cli.commands.info import formats, info
 from ytdl.cli.commands.playlist import playlist
 from ytdl.cli.commands.profile_cmd import profile_app
 from ytdl.cli.commands.queue_cmd import queue_app
+from ytdl.cli.commands.search import search
 from ytdl.cli.commands.stats import stats
+from ytdl.cli.commands.subtitles import subtitles
+from ytdl.cli.commands.sync import sync
+from ytdl.cli.commands.thumbnail import thumbnail
+from ytdl.cli.commands.transcript import transcript
 
 console = Console()
 
@@ -35,6 +42,13 @@ app.command()(formats)
 app.command()(doctor)
 app.command()(batch)
 app.command()(stats)
+app.command()(subtitles)
+app.command()(transcript)
+app.command()(thumbnail)
+app.command()(clip)
+app.command()(search)
+app.command()(channel)
+app.command()(sync)
 app.add_typer(queue_app, name="queue")
 app.add_typer(history_app, name="history")
 app.add_typer(config_app, name="config")

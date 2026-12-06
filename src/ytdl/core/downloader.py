@@ -3,6 +3,8 @@ and turns yt-dlp's result dicts back into domain models."""
 
 from __future__ import annotations
 
+import glob as glob_module
+import tempfile
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -12,12 +14,28 @@ from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.core.format_selector import build_format_selector
 from ytdl.core.playlist_manager import parse_items_spec
 from ytdl.exceptions import YtdlError
-from ytdl.models import DownloadResult, Quality, VideoInfo
+from ytdl.models import Chapter, DownloadResult, Quality, SubtitleTrack, VideoInfo
 from ytdl.utils.sanitize import sanitize_filename
+from ytdl.utils.vtt import TranscriptSegment, parse_vtt
 
 ProgressHook = Callable[[dict[str, Any]], None]
 
 DEFAULT_OUTPUT_DIR = Path.home() / "Downloads" / "YouTube"
+
+
+def _subtitle_tracks_from_raw(raw: dict[str, Any]) -> list[SubtitleTrack]:
+    tracks = []
+    for lang, formats in (raw.get("subtitles") or {}).items():
+        tracks.append(SubtitleTrack(
+            language=lang, is_automatic=False,
+            formats=sorted({f.get("ext", "") for f in formats}),
+        ))
+    for lang, formats in (raw.get("automatic_captions") or {}).items():
+        tracks.append(SubtitleTrack(
+            language=lang, is_automatic=True,
+            formats=sorted({f.get("ext", "") for f in formats}),
+        ))
+    return tracks
 
 
 def _video_info_from_raw(raw: dict[str, Any]) -> VideoInfo:
@@ -37,6 +55,18 @@ def _video_info_from_raw(raw: dict[str, Any]) -> VideoInfo:
         playlist_count=raw.get("playlist_count") or (
             len(raw["entries"]) if isinstance(raw.get("entries"), list) else None
         ),
+        categories=raw.get("categories") or [],
+        tags=raw.get("tags") or [],
+        chapters=[
+            Chapter(title=c.get("title", "Untitled"), start_time=c["start_time"],
+                    end_time=c["end_time"])
+            for c in (raw.get("chapters") or [])
+        ],
+        subtitles=_subtitle_tracks_from_raw(raw),
+        resolution=raw.get("resolution"),
+        fps=raw.get("fps"),
+        vcodec=raw.get("vcodec") if raw.get("vcodec") != "none" else None,
+        acodec=raw.get("acodec") if raw.get("acodec") != "none" else None,
     )
 
 
@@ -71,12 +101,95 @@ class Downloader:
         format_id: str | None = None,
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         progress_hook: ProgressHook | None = None,
+        embed_subtitles: bool = False,
+        subtitle_langs: list[str] | None = None,
+        embed_metadata: bool = False,
+        embed_chapters: bool = False,
     ) -> DownloadResult:
         selector = build_format_selector(quality=quality, format_id=format_id)
         outtmpl = str(output_dir / "Videos" / "%(title)s [%(id)s].%(ext)s")
+        extra_opts: dict[str, Any] = {"merge_output_format": "mp4"}
+        postprocessors: list[dict[str, Any]] = []
+        if embed_subtitles:
+            extra_opts["writesubtitles"] = True
+            extra_opts["writeautomaticsub"] = True
+            extra_opts["subtitleslangs"] = subtitle_langs or ["en"]
+            postprocessors.append({"key": "FFmpegEmbedSubtitle"})
+        if embed_metadata:
+            postprocessors.append({"key": "FFmpegMetadata", "add_chapters": embed_chapters})
         raw = self._adapter.download(
             url, selector, outtmpl, progress_hook=progress_hook,
-            extra_opts={"merge_output_format": "mp4"},
+            postprocessors=postprocessors or None, extra_opts=extra_opts,
+        )
+        return _result_from_raw(raw, requested_quality=quality.value)
+
+    def download_subtitles(
+        self,
+        url: str,
+        langs: list[str],
+        fmt: str = "srt",
+        output_dir: Path = DEFAULT_OUTPUT_DIR,
+    ) -> list[Path]:
+        """Download subtitle files only, preferring manually created tracks."""
+        info = self.get_info(url)
+        manual_langs = {t.language for t in info.subtitles if not t.is_automatic}
+        outtmpl = str(output_dir / "Subtitles" / "%(title)s [%(id)s].%(ext)s")
+        self._adapter.download(
+            url, "bv*+ba/b", outtmpl,
+            extra_opts={
+                "skip_download": True,
+                "writesubtitles": True,
+                "writeautomaticsub": not manual_langs.issuperset(langs),
+                "subtitleslangs": langs,
+                "subtitlesformat": fmt,
+            },
+        )
+        base = output_dir / "Subtitles"
+        pattern = f"*{glob_module.escape(f'[{info.id}]')}*.{glob_module.escape(fmt)}"
+        return sorted(base.glob(pattern))
+
+    def get_transcript(self, url: str, lang: str = "en") -> list[TranscriptSegment]:
+        """Extract a transcript without downloading the video or keeping a
+        subtitle file around: fetches the VTT track to a temp dir and parses it."""
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self.download_subtitles(url, langs=[lang], fmt="vtt", output_dir=Path(tmp))
+            if not paths:
+                return []
+            return parse_vtt(paths[0].read_text())
+
+    def download_thumbnail(
+        self, url: str, fmt: str = "jpg", output_dir: Path = DEFAULT_OUTPUT_DIR,
+    ) -> Path | None:
+        outtmpl = str(output_dir / "Thumbnails" / "%(title)s [%(id)s].%(ext)s")
+        info = self.get_info(url)
+        self._adapter.download(
+            url, "bv*+ba/b", outtmpl,
+            extra_opts={"skip_download": True, "writethumbnail": True},
+            postprocessors=[{"key": "FFmpegThumbnailsConvertor", "format": fmt}],
+        )
+        base = output_dir / "Thumbnails"
+        pattern = f"*{glob_module.escape(f'[{info.id}]')}*.{glob_module.escape(fmt)}"
+        matches = sorted(base.glob(pattern))
+        return matches[0] if matches else None
+
+    def download_clip(
+        self,
+        url: str,
+        start: float,
+        end: float,
+        quality: Quality = Quality.BEST,
+        frame_accurate: bool = False,
+        output_dir: Path = DEFAULT_OUTPUT_DIR,
+        progress_hook: ProgressHook | None = None,
+    ) -> DownloadResult:
+        selector = build_format_selector(quality=quality)
+        outtmpl = str(output_dir / "Clips" / "%(title)s [%(id)s] (clip).%(ext)s")
+        extra_opts = {
+            "merge_output_format": "mp4",
+            **YtdlpAdapter.clip_range_opts(start, end, frame_accurate),
+        }
+        raw = self._adapter.download(
+            url, selector, outtmpl, progress_hook=progress_hook, extra_opts=extra_opts,
         )
         return _result_from_raw(raw, requested_quality=quality.value)
 
@@ -119,13 +232,15 @@ class Downloader:
         output_dir: Path = DEFAULT_OUTPUT_DIR,
         workers: int = 1,
         progress_hook: ProgressHook | None = None,
+        skip_video_ids: set[str] | None = None,
     ) -> list[DownloadResult]:
         """Download playlist entries with a bounded worker pool.
 
         Each entry is downloaded as an independent video so a failed/unavailable
         one is skipped without aborting the rest, and entries can proceed in
         parallel (unlike yt-dlp's own single-session playlist download, which
-        is sequential).
+        is sequential). `skip_video_ids` lets a caller (e.g. `sync`) exclude
+        already-downloaded videos up front.
         """
         flat = self._adapter.extract_info(
             url, download=False, extra_opts={"extract_flat": "in_playlist"},
@@ -138,6 +253,8 @@ class Downloader:
         if items:
             wanted = set(parse_items_spec(items))
             indices = [i for i in indices if i in wanted]
+        if skip_video_ids:
+            indices = [i for i in indices if str(entries[i - 1].get("id")) not in skip_video_ids]
 
         def _download_one(index: int) -> DownloadResult:
             entry = entries[index - 1]

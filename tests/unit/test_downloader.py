@@ -61,3 +61,51 @@ def test_download_audio_forces_extension() -> None:
         "https://www.youtube.com/watch?v=abc123", audio_format="mp3",
     )
     assert result.output_path.suffix == ".mp3"
+
+
+def test_get_info_maps_categories_tags_chapters_subtitles() -> None:
+    adapter = _fake_adapter({
+        "id": "abc123", "title": "A video", "webpage_url": "https://x",
+        "categories": ["Education"], "tags": ["python", "tutorial"],
+        "chapters": [{"title": "Intro", "start_time": 0.0, "end_time": 10.0}],
+        "subtitles": {"en": [{"ext": "vtt"}]},
+        "automatic_captions": {"hi": [{"ext": "vtt"}]},
+    })
+    info = Downloader(adapter).get_info("https://x")
+    assert info.categories == ["Education"]
+    assert info.tags == ["python", "tutorial"]
+    assert info.chapters[0].title == "Intro"
+    langs = {t.language: t.is_automatic for t in info.subtitles}
+    assert langs == {"en": False, "hi": True}
+
+
+def test_download_clip_passes_range_opts() -> None:
+    adapter = _fake_adapter({"id": "abc123", "title": "A clip"})
+    Downloader(adapter).download_clip("https://x", 10.0, 20.0, quality=Quality.BEST)
+    _, kwargs = adapter.download.call_args
+    assert "download_ranges" in kwargs["extra_opts"]
+    assert kwargs["extra_opts"]["force_keyframes_at_cuts"] is False
+
+
+def test_download_subtitles_prefers_manual(tmp_path: Path) -> None:
+    adapter = _fake_adapter({
+        "id": "abc123", "title": "A video", "webpage_url": "https://x",
+        "subtitles": {"en": [{"ext": "srt"}]},
+    })
+    Downloader(adapter).download_subtitles(
+        "https://x", langs=["en"], fmt="srt", output_dir=tmp_path,
+    )
+    _, kwargs = adapter.download.call_args
+    assert kwargs["extra_opts"]["writeautomaticsub"] is False
+
+
+def test_download_subtitles_falls_back_to_automatic(tmp_path: Path) -> None:
+    adapter = _fake_adapter({
+        "id": "abc123", "title": "A video", "webpage_url": "https://x",
+        "subtitles": {},
+    })
+    Downloader(adapter).download_subtitles(
+        "https://x", langs=["en"], fmt="srt", output_dir=tmp_path,
+    )
+    _, kwargs = adapter.download.call_args
+    assert kwargs["extra_opts"]["writeautomaticsub"] is True

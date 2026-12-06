@@ -27,6 +27,9 @@ class HistoryService:
     def is_duplicate(self, video_id: str, quality: str, output_format: str) -> bool:
         return self._repo().find_duplicate(video_id, quality, output_format) is not None
 
+    def completed_video_ids(self, quality: str, output_format: str) -> set[str]:
+        return self._repo().completed_video_ids(quality, output_format)
+
     def record_result(
         self,
         result: DownloadResult,

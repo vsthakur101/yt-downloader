@@ -40,6 +40,18 @@ _QUALITY_HEIGHTS: dict[Quality, int] = {
 }
 
 
+class Chapter(BaseModel):
+    title: str
+    start_time: float
+    end_time: float
+
+
+class SubtitleTrack(BaseModel):
+    language: str
+    is_automatic: bool
+    formats: list[str]
+
+
 class VideoInfo(BaseModel):
     id: str
     title: str
@@ -53,6 +65,14 @@ class VideoInfo(BaseModel):
     webpage_url: str
     is_playlist: bool = False
     playlist_count: int | None = None
+    categories: list[str] = []
+    tags: list[str] = []
+    chapters: list[Chapter] = []
+    subtitles: list[SubtitleTrack] = []
+    resolution: str | None = None
+    fps: int | None = None
+    vcodec: str | None = None
+    acodec: str | None = None
 
 
 class DownloadResult(BaseModel):
@@ -97,6 +117,16 @@ class QueueJob(BaseModel):
     error: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+class SearchResult(BaseModel):
+    id: str
+    title: str
+    url: str
+    channel: str | None = None
+    duration: float | None = None
+    upload_date: str | None = None
+    view_count: int | None = None
 
 
 class HistoryRecord(BaseModel):

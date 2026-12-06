@@ -65,3 +65,16 @@ class YtdlpAdapter:
         if info is None:
             raise DownloadFailedError(f"Download produced no result for {url}")
         return cast("dict[str, Any]", info)
+
+    @staticmethod
+    def clip_range_opts(start: float, end: float, frame_accurate: bool) -> dict[str, Any]:
+        """yt-dlp opts for downloading only a time range of a video.
+
+        For sites with fragment-level (HLS/DASH) access this downloads only
+        the requested fragments ("fast approximate cut"); force_keyframes_at_cuts
+        trims to an exact frame at the cost of a local re-encode.
+        """
+        return {
+            "download_ranges": yt_dlp.utils.download_range_func(None, [(start, end)]),
+            "force_keyframes_at_cuts": frame_accurate,
+        }
