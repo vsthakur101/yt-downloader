@@ -197,15 +197,14 @@ class Downloader:
         )
         return _result_from_raw(raw, requested_quality=quality.value)
 
-    def download_audio(
+    def _download_audio_to(
         self,
         url: str,
-        audio_format: str = "mp3",
-        bitrate: str = "best",
-        output_dir: Path = DEFAULT_OUTPUT_DIR,
-        progress_hook: ProgressHook | None = None,
+        outtmpl: str,
+        audio_format: str,
+        bitrate: str,
+        progress_hook: ProgressHook | None,
     ) -> DownloadResult:
-        outtmpl = str(output_dir / "Audio" / "%(title)s [%(id)s].%(ext)s")
         postprocessor: dict[str, Any] = {
             "key": "FFmpegExtractAudio",
             "preferredcodec": audio_format,
@@ -227,6 +226,62 @@ class Downloader:
         result = _result_from_raw(raw, requested_quality=f"{audio_format}@{bitrate}")
         result.output_path = result.output_path.with_suffix(f".{audio_format}")
         return result
+
+    def download_audio(
+        self,
+        url: str,
+        audio_format: str = "mp3",
+        bitrate: str = "best",
+        output_dir: Path = DEFAULT_OUTPUT_DIR,
+        progress_hook: ProgressHook | None = None,
+    ) -> DownloadResult:
+        outtmpl = str(output_dir / "Audio" / "%(title)s [%(id)s].%(ext)s")
+        return self._download_audio_to(url, outtmpl, audio_format, bitrate, progress_hook)
+
+    def download_playlist_audio(
+        self,
+        url: str,
+        audio_format: str = "mp3",
+        bitrate: str = "best",
+        items: str | None = None,
+        output_dir: Path = DEFAULT_OUTPUT_DIR,
+        workers: int = 1,
+        progress_hook: ProgressHook | None = None,
+    ) -> list[DownloadResult]:
+        """Extract audio from every (or selected) entry of a playlist."""
+        flat = self._adapter.extract_info(
+            url, download=False, extra_opts={"extract_flat": "in_playlist"},
+        )
+        entries = [e for e in (flat.get("entries") or []) if e]
+        playlist_dir = sanitize_filename(flat.get("title") or "playlist")
+
+        indices: list[int] = list(range(1, len(entries) + 1))
+        if items:
+            wanted = set(parse_items_spec(items))
+            indices = [i for i in indices if i in wanted]
+
+        def _one(index: int) -> DownloadResult:
+            entry = entries[index - 1]
+            video_url = entry.get("url") or f"https://www.youtube.com/watch?v={entry['id']}"
+            filename = f"{index:03d} - %(title)s [%(id)s].%(ext)s"
+            outtmpl = str(output_dir / "Playlists" / playlist_dir / filename)
+            try:
+                return self._download_audio_to(
+                    video_url, outtmpl, audio_format, bitrate, progress_hook,
+                )
+            except YtdlError as exc:
+                return DownloadResult(
+                    video_id=str(entry.get("id", "")), title=entry.get("title", "Untitled"),
+                    output_path=Path(), requested_quality=f"{audio_format}@{bitrate}",
+                    success=False, error=str(exc),
+                )
+
+        by_position: dict[int, DownloadResult] = {}
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            futures = {pool.submit(_one, idx): pos for pos, idx in enumerate(indices)}
+            for future in as_completed(futures):
+                by_position[futures[future]] = future.result()
+        return [by_position[pos] for pos in range(len(indices))]
 
     def download_playlist(
         self,

@@ -6,15 +6,18 @@ import typer
 from rich.console import Console
 
 from ytdl import exit_codes
+from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.batch_service import load_urls
 from ytdl.ui.progress import DownloadProgress
+from ytdl.utils.network_opts import network_extra_opts
 
 console = Console()
 err_console = Console(stderr=True)
+_config = load_config()
 
 
 def batch(
@@ -24,6 +27,10 @@ def batch(
     retry_file: Path | None = typer.Option(
         None, "--retry-file", help="Write failed URLs here for a later retry",
     ),
+    proxy: str | None = typer.Option(None, "--proxy", help="HTTP(S)/SOCKS proxy URL"),
+    limit_rate: str | None = typer.Option(
+        _config.download.bandwidth_limit or None, "--limit-rate", help="e.g. 500K or 5M",
+    ),
 ) -> None:
     """Download every URL listed in a TXT/CSV/JSON file."""
     valid_urls, invalid = load_urls(file)
@@ -32,9 +39,14 @@ def batch(
     if not valid_urls:
         err_console.print("[red]No valid URLs found.[/red]")
         raise typer.Exit(exit_codes.INVALID_INPUT)
+    try:
+        extra_opts = network_extra_opts(proxy, limit_rate)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(exit_codes.INVALID_INPUT) from exc
 
-    output_dir = output or load_config().general.output_directory
-    downloader = Downloader()
+    output_dir = output or _config.general.output_directory
+    downloader = Downloader(YtdlpAdapter(extra_opts=extra_opts) if extra_opts else None)
     failed: list[str] = []
     console.print(f"Downloading {len(valid_urls)} URLs...")
     for i, url in enumerate(valid_urls, start=1):

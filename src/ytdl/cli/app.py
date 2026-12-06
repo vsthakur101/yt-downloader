@@ -24,6 +24,7 @@ from ytdl.cli.commands.subtitles import subtitles
 from ytdl.cli.commands.sync import sync
 from ytdl.cli.commands.thumbnail import thumbnail
 from ytdl.cli.commands.transcript import transcript
+from ytdl.cli.commands.update import update
 
 console = Console()
 
@@ -49,10 +50,21 @@ app.command()(clip)
 app.command()(search)
 app.command()(channel)
 app.command()(sync)
+app.command()(update)
 app.add_typer(queue_app, name="queue")
 app.add_typer(history_app, name="history")
 app.add_typer(config_app, name="config")
 app.add_typer(profile_app, name="profile")
+
+# Short aliases for frequently used commands (hidden so `--help` stays uncluttered).
+app.command(name="dl", hidden=True)(download)
+app.command(name="pl", hidden=True)(playlist)
+app.command(name="au", hidden=True)(audio)
+app.command(name="ba", hidden=True)(batch)
+app.command(name="se", hidden=True)(search)
+app.command(name="doc", hidden=True)(doctor)
+app.add_typer(queue_app, name="q", hidden=True)
+app.add_typer(history_app, name="h", hidden=True)
 
 
 def _version_callback(value: bool) -> None:

@@ -6,6 +6,7 @@ import typer
 from rich.console import Console
 
 from ytdl import exit_codes
+from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
@@ -13,6 +14,7 @@ from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
 from ytdl.ui.progress import DownloadProgress
+from ytdl.utils.network_opts import network_extra_opts
 
 console = Console()
 err_console = Console(stderr=True)
@@ -25,9 +27,19 @@ def download(
     output: Path = typer.Option(_config.general.output_directory, "--output", "-o"),
     format_id: str | None = typer.Option(None, "--format-id", help="Explicit yt-dlp format id"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be downloaded"),
+    proxy: str | None = typer.Option(None, "--proxy", help="HTTP(S)/SOCKS proxy URL"),
+    limit_rate: str | None = typer.Option(
+        _config.download.bandwidth_limit or None,
+        "--limit-rate", help="Bandwidth cap, e.g. 500K or 5M",
+    ),
 ) -> None:
     """Download one or more single YouTube videos."""
-    downloader = Downloader()
+    try:
+        extra_opts = network_extra_opts(proxy, limit_rate)
+    except ValueError as exc:
+        err_console.print(f"[red]Error:[/red] {exc}")
+        raise typer.Exit(exit_codes.INVALID_INPUT) from exc
+    downloader = Downloader(YtdlpAdapter(extra_opts=extra_opts) if extra_opts else None)
     history = HistoryService()
     failures = 0
 
