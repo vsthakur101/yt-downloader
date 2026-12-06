@@ -6,25 +6,30 @@ import typer
 from rich.console import Console
 
 from ytdl import exit_codes
-from ytdl.core.downloader import DEFAULT_OUTPUT_DIR, Downloader
+from ytdl.config.loader import load_config
+from ytdl.core.downloader import Downloader
 from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
+from ytdl.database.connection import get_connection
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
+from ytdl.services.history_service import HistoryService
 from ytdl.ui.progress import DownloadProgress
 
 console = Console()
 err_console = Console(stderr=True)
+_config = load_config()
 
 
 def download(
     urls: list[str] = typer.Argument(..., help="One or more YouTube video URLs"),
-    quality: Quality = typer.Option(Quality.BEST, "--quality", "-q", help="Target resolution"),
-    output: Path = typer.Option(DEFAULT_OUTPUT_DIR, "--output", "-o", help="Output directory"),
+    quality: Quality = typer.Option(_config.general.default_quality, "--quality", "-q"),
+    output: Path = typer.Option(_config.general.output_directory, "--output", "-o"),
     format_id: str | None = typer.Option(None, "--format-id", help="Explicit yt-dlp format id"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be downloaded"),
 ) -> None:
     """Download one or more single YouTube videos."""
     downloader = Downloader()
+    history = HistoryService(get_connection())
     failures = 0
 
     for url in urls:
@@ -50,6 +55,7 @@ def download(
                     normalized, quality=quality, format_id=format_id,
                     output_dir=output, progress_hook=progress.hook,
                 )
+            history.record_result(result, normalized, output_format="mp4")
             console.print(
                 f"[green]Downloaded[/green] {result.title} "
                 f"({result.actual_resolution or 'unknown resolution'}) -> {result.output_path}"

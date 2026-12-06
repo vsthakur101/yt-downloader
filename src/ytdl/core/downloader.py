@@ -4,12 +4,14 @@ and turns yt-dlp's result dicts back into domain models."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.core.format_selector import build_format_selector
 from ytdl.core.playlist_manager import parse_items_spec
+from ytdl.exceptions import YtdlError
 from ytdl.models import DownloadResult, Quality, VideoInfo
 from ytdl.utils.sanitize import sanitize_filename
 
@@ -115,24 +117,49 @@ class Downloader:
         quality: Quality = Quality.BEST,
         items: str | None = None,
         output_dir: Path = DEFAULT_OUTPUT_DIR,
+        workers: int = 1,
         progress_hook: ProgressHook | None = None,
     ) -> list[DownloadResult]:
-        info = self.get_info(url)
-        playlist_dir = sanitize_filename(info.title)
+        """Download playlist entries with a bounded worker pool.
+
+        Each entry is downloaded as an independent video so a failed/unavailable
+        one is skipped without aborting the rest, and entries can proceed in
+        parallel (unlike yt-dlp's own single-session playlist download, which
+        is sequential).
+        """
+        flat = self._adapter.extract_info(
+            url, download=False, extra_opts={"extract_flat": "in_playlist"},
+        )
+        entries = [e for e in (flat.get("entries") or []) if e]
+        playlist_dir = sanitize_filename(flat.get("title") or "playlist")
         selector = build_format_selector(quality=quality)
-        outtmpl = str(
-            output_dir / "Playlists" / playlist_dir / "%(playlist_index)03d - %(title)s.%(ext)s"
-        )
-        extra_opts: dict[str, Any] = {"merge_output_format": "mp4", "ignoreerrors": True}
+
+        indices: list[int] = list(range(1, len(entries) + 1))
         if items:
-            extra_opts["playlist_items"] = ",".join(str(i) for i in parse_items_spec(items))
-        raw = self._adapter.download(
-            url, selector, outtmpl, progress_hook=progress_hook, extra_opts=extra_opts,
-        )
-        entries = raw.get("entries") or [raw]
-        results = []
-        for entry in entries:
-            if entry is None:
-                continue
-            results.append(_result_from_raw(entry, requested_quality=quality.value))
-        return results
+            wanted = set(parse_items_spec(items))
+            indices = [i for i in indices if i in wanted]
+
+        def _download_one(index: int) -> DownloadResult:
+            entry = entries[index - 1]
+            video_url = entry.get("url") or f"https://www.youtube.com/watch?v={entry['id']}"
+            filename = f"{index:03d} - %(title)s [%(id)s].%(ext)s"
+            outtmpl = str(output_dir / "Playlists" / playlist_dir / filename)
+            try:
+                raw = self._adapter.download(
+                    video_url, selector, outtmpl, progress_hook=progress_hook,
+                    extra_opts={"merge_output_format": "mp4"},
+                )
+                return _result_from_raw(raw, requested_quality=quality.value)
+            except YtdlError as exc:
+                return DownloadResult(
+                    video_id=str(entry.get("id", "")), title=entry.get("title", "Untitled"),
+                    output_path=Path(), requested_quality=quality.value,
+                    success=False, error=str(exc),
+                )
+
+        by_position: dict[int, DownloadResult] = {}
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+            futures = {pool.submit(_download_one, idx): pos for pos, idx in enumerate(indices)}
+            for future in as_completed(futures):
+                by_position[futures[future]] = future.result()
+        return [by_position[pos] for pos in range(len(indices))]

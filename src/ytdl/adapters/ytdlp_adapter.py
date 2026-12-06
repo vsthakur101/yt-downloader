@@ -18,8 +18,10 @@ class YtdlpAdapter:
     def __init__(self, extra_opts: dict[str, Any] | None = None) -> None:
         self._extra_opts = extra_opts or {}
 
-    def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
-        opts = {"quiet": True, "no_warnings": True, **self._extra_opts}
+    def extract_info(
+        self, url: str, download: bool = False, extra_opts: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        opts = {"quiet": True, "no_warnings": True, **self._extra_opts, **(extra_opts or {})}
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(url, download=download)

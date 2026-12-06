@@ -7,10 +7,16 @@ from rich.console import Console
 
 from ytdl import __version__
 from ytdl.cli.commands.audio import audio
+from ytdl.cli.commands.batch import batch
+from ytdl.cli.commands.config_cmd import config_app
 from ytdl.cli.commands.doctor import doctor
 from ytdl.cli.commands.download import download
+from ytdl.cli.commands.history_cmd import history_app
 from ytdl.cli.commands.info import formats, info
 from ytdl.cli.commands.playlist import playlist
+from ytdl.cli.commands.profile_cmd import profile_app
+from ytdl.cli.commands.queue_cmd import queue_app
+from ytdl.cli.commands.stats import stats
 
 console = Console()
 
@@ -27,6 +33,12 @@ app.command()(audio)
 app.command()(info)
 app.command()(formats)
 app.command()(doctor)
+app.command()(batch)
+app.command()(stats)
+app.add_typer(queue_app, name="queue")
+app.add_typer(history_app, name="history")
+app.add_typer(config_app, name="config")
+app.add_typer(profile_app, name="profile")
 
 
 def _version_callback(value: bool) -> None:
