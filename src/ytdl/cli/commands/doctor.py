@@ -9,10 +9,14 @@ from ytdl.core.diagnostics import run_diagnostics
 console = Console()
 
 
-def doctor() -> None:
+def doctor(
+    network: bool = typer.Option(
+        False, "--network", help="Also check connectivity to youtube.com",
+    ),
+) -> None:
     """Check that required and optional dependencies are available."""
     console.print("[bold]YTDL System Diagnostics[/bold]\n")
-    checks = run_diagnostics()
+    checks = run_diagnostics(check_network=network)
     hard_failure = False
     for check in checks:
         if check.passed:

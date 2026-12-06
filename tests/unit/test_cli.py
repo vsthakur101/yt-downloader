@@ -5,12 +5,44 @@ tmp_path-backed connections)."""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
 from typer.testing import CliRunner
 
 from ytdl import exit_codes
 from ytdl.cli.app import app
+from ytdl.cli.commands import audio as audio_cmd
+from ytdl.cli.commands import download as download_cmd
+from ytdl.cli.commands import history_cmd, queue_cmd
+from ytdl.cli.commands import stats as stats_cmd
+from ytdl.models import DownloadResult
+from ytdl.services.history_service import HistoryService
+from ytdl.services.queue_service import QueueService
 
 runner = CliRunner()
+
+
+class _FakeDownloader:
+    """Stands in for core.downloader.Downloader so these tests never touch yt-dlp."""
+
+    def __init__(self, *_a: object, **_k: object) -> None:
+        self.calls = 0
+
+    def download_video(self, url: str, **_kwargs: object) -> DownloadResult:
+        self.calls += 1
+        return DownloadResult(
+            video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp4"),
+            requested_quality="best", actual_resolution="144p", success=True,
+        )
+
+    def download_audio(self, url: str, **_kwargs: object) -> DownloadResult:
+        self.calls += 1
+        return DownloadResult(
+            video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp3"),
+            requested_quality="mp3@320k", success=True,
+        )
 
 
 def test_version() -> None:
@@ -132,3 +164,188 @@ def test_doctor_runs() -> None:
 def test_doctor_alias() -> None:
     result = runner.invoke(app, ["doc"])
     assert "Diagnostics" in result.stdout
+
+
+_ME_AT_THE_ZOO = "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+
+def test_download_skips_known_duplicate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_path = tmp_path / "history.db"
+    history = HistoryService(db_path)
+    history.record_result(
+        DownloadResult(
+            video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp4"),
+            requested_quality="best", success=True,
+        ),
+        _ME_AT_THE_ZOO, output_format="mp4",
+    )
+    monkeypatch.setattr(download_cmd, "HistoryService", lambda: HistoryService(db_path))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(download_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(app, ["download", _ME_AT_THE_ZOO, "--quality", "best"])
+
+    assert result.exit_code == 0
+    assert "Skipping" in result.stdout
+    assert fake.calls == 0
+
+
+def test_download_force_bypasses_duplicate_skip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "history.db"
+    history = HistoryService(db_path)
+    history.record_result(
+        DownloadResult(
+            video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp4"),
+            requested_quality="best", success=True,
+        ),
+        _ME_AT_THE_ZOO, output_format="mp4",
+    )
+    monkeypatch.setattr(download_cmd, "HistoryService", lambda: HistoryService(db_path))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(download_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(app, ["download", _ME_AT_THE_ZOO, "--quality", "best", "--force"])
+
+    assert result.exit_code == 0
+    assert fake.calls == 1
+
+
+def test_audio_skips_known_duplicate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    db_path = tmp_path / "history.db"
+    history = HistoryService(db_path)
+    history.record_result(
+        DownloadResult(
+            video_id="jNQXAC9IVRw", title="Me at the zoo", output_path=Path("/tmp/out.mp3"),
+            requested_quality="mp3@320k", success=True,
+        ),
+        _ME_AT_THE_ZOO, output_format="mp3",
+    )
+    monkeypatch.setattr(audio_cmd, "HistoryService", lambda: HistoryService(db_path))
+    fake = _FakeDownloader()
+    monkeypatch.setattr(audio_cmd, "Downloader", lambda *a, **k: fake)
+
+    result = runner.invoke(app, ["audio", _ME_AT_THE_ZOO])
+
+    assert result.exit_code == 0
+    assert "Skipping" in result.stdout
+    assert fake.calls == 0
+
+
+def test_json_mode_stats_emits_valid_structured_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "history.db"
+    monkeypatch.setattr(stats_cmd, "HistoryService", lambda: HistoryService(db_path))
+
+    result = runner.invoke(app, ["--json", "stats"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data == {"total": 0, "completed": None, "failed": None, "total_bytes": 0}
+
+
+def test_json_mode_history_list_emits_json_array(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "history.db"
+    history = HistoryService(db_path)
+    history.record_result(
+        DownloadResult(
+            video_id="x", title="A video", output_path=Path("/tmp/x.mp4"),
+            requested_quality="720p", success=True,
+        ),
+        "https://x", output_format="mp4",
+    )
+    monkeypatch.setattr(history_cmd, "HistoryService", lambda: HistoryService(db_path))
+
+    result = runner.invoke(app, ["--json", "history", "list"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert isinstance(data, list)
+    assert data[0]["video_id"] == "x"
+    assert data[0]["title"] == "A video"
+
+
+def test_json_mode_queue_list_emits_json_array(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "queue.db"
+    queue = QueueService(db_path)
+    queue.add("https://www.youtube.com/watch?v=jNQXAC9IVRw")
+    monkeypatch.setattr(queue_cmd, "QueueService", lambda: QueueService(db_path))
+
+    result = runner.invoke(app, ["--json", "queue", "list"])
+
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert isinstance(data, list)
+    assert data[0]["url"] == "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+
+
+def test_clean_previews_without_confirm(tmp_path: Path) -> None:
+    (tmp_path / "video.mp4.part").write_bytes(b"x")
+
+    result = runner.invoke(app, ["clean", "--output", str(tmp_path)])
+
+    assert result.exit_code == 0
+    assert "Dry run" in result.stdout
+    assert (tmp_path / "video.mp4.part").exists()
+
+
+def test_clean_confirm_deletes(tmp_path: Path) -> None:
+    (tmp_path / "video.mp4.part").write_bytes(b"x")
+
+    result = runner.invoke(app, ["clean", "--output", str(tmp_path), "--confirm"])
+
+    assert result.exit_code == 0
+    assert "Deleted 1/1" in result.stdout
+    assert not (tmp_path / "video.mp4.part").exists()
+
+
+def test_history_restore_rejects_missing_file(tmp_path: Path) -> None:
+    result = runner.invoke(
+        app, ["history", "restore", str(tmp_path / "no-such-backup.db"), "--confirm"],
+    )
+    assert result.exit_code == exit_codes.INVALID_INPUT
+
+
+def test_history_restore_without_confirm_is_a_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backup_file = tmp_path / "backup.db"
+    backup_file.write_bytes(b"x")
+    calls: list[object] = []
+    monkeypatch.setattr(history_cmd, "restore_database", lambda *a, **k: calls.append(a))
+
+    result = runner.invoke(app, ["history", "restore", str(backup_file)])
+
+    assert result.exit_code == 0
+    assert "Dry run" in result.stdout
+    assert calls == []  # restore_database must never be called without --confirm
+
+
+def test_history_backup_calls_backup_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(history_cmd, "backup_database", lambda *a, **k: calls.append(a))
+
+    result = runner.invoke(app, ["history", "backup", str(tmp_path / "out.db")])
+
+    assert result.exit_code == 0
+    assert len(calls) == 1
+
+
+def test_clean_dry_run_overrides_confirm(tmp_path: Path) -> None:
+    (tmp_path / "video.mp4.part").write_bytes(b"x")
+
+    result = runner.invoke(
+        app, ["clean", "--output", str(tmp_path), "--confirm", "--dry-run"],
+    )
+
+    assert result.exit_code == 0
+    assert "Dry run" in result.stdout
+    assert (tmp_path / "video.mp4.part").exists()

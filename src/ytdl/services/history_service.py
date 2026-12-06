@@ -62,6 +62,11 @@ class HistoryService:
     def failed(self) -> list[HistoryRecord]:
         return self._repo().failed()
 
+    def missing_files(self) -> list[HistoryRecord]:
+        """Completed downloads whose output file is no longer on disk."""
+        completed = self._repo().search(status=JobStatus.COMPLETED, limit=100_000)
+        return [r for r in completed if not Path(r.output_path).exists()]
+
     def stats(self) -> dict[str, int]:
         return self._repo().stats()
 

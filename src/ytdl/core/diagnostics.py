@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+import importlib.util
+import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import yt_dlp
+
+from ytdl import __version__
+from ytdl.config.loader import load_config
+from ytdl.database.connection import DEFAULT_DB_PATH, get_connection
+from ytdl.exceptions import ConfigError
 
 
 @dataclass
@@ -31,7 +40,10 @@ def _tool_version(binary: str, *version_args: str) -> str | None:
         return "unknown version"
 
 
-def run_diagnostics() -> list[Check]:
+def run_diagnostics(check_network: bool = False) -> list[Check]:
+    """check_network is opt-in: it's the one check here that talks to the
+    network, and the spec lists it as explicitly optional, so it's skipped
+    by default rather than adding latency/flakiness to every `doctor` run."""
     checks: list[Check] = []
 
     checks.append(Check(
@@ -63,5 +75,58 @@ def run_diagnostics() -> list[Check]:
         deno_version or "not found — optional; needed for some signature challenges "
         "(install from https://deno.com)",
     ))
+
+    checks.append(Check("Application version", True, __version__))
+
+    has_ejs = importlib.util.find_spec("yt_dlp_ejs") is not None
+    checks.append(Check(
+        "yt-dlp-ejs", has_ejs,
+        "installed" if has_ejs
+        else "not found — optional; speeds up some signature challenges "
+        "(pip install yt-dlp-ejs)",
+    ))
+
+    output_dir: Path | None = None
+    try:
+        output_dir = load_config().general.output_directory
+        checks.append(Check("Configuration", True, "valid"))
+    except ConfigError as exc:
+        checks.append(Check("Configuration", False, str(exc)))
+
+    if output_dir is not None:
+        try:
+            output_dir.mkdir(parents=True, exist_ok=True)
+            writable = os.access(output_dir, os.W_OK)
+        except OSError:
+            writable = False
+        checks.append(Check(
+            "Output directory permissions", writable,
+            str(output_dir) if writable else f"{output_dir} is not writable",
+        ))
+
+        try:
+            _total, _used, free = shutil.disk_usage(output_dir)
+            free_gib = free / 1_073_741_824
+            low_space = free_gib < 1.0
+            checks.append(Check(
+                "Disk space", not low_space,
+                f"{free_gib:.1f} GiB free"
+                + (" — optional; running low, downloads may fail" if low_space else ""),
+            ))
+        except OSError as exc:
+            checks.append(Check("Disk space", False, str(exc)))
+
+    try:
+        get_connection(DEFAULT_DB_PATH).execute("SELECT 1").fetchone()
+        checks.append(Check("Database", True, str(DEFAULT_DB_PATH)))
+    except Exception as exc:  # broad: surface any DB failure as a diagnostic, not a crash
+        checks.append(Check("Database", False, str(exc)))
+
+    if check_network:
+        try:
+            socket.create_connection(("www.youtube.com", 443), timeout=3).close()
+            checks.append(Check("Network connectivity", True, "reachable"))
+        except OSError as exc:
+            checks.append(Check("Network connectivity", False, f"optional; {exc}"))
 
     return checks

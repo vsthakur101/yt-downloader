@@ -9,7 +9,7 @@ from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
-from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
+from ytdl.core.url_utils import extract_video_id, is_valid_youtube_url, normalize_url
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
@@ -27,6 +27,9 @@ def download(
     output: Path = typer.Option(_config.general.output_directory, "--output", "-o"),
     format_id: str | None = typer.Option(None, "--format-id", help="Explicit yt-dlp format id"),
     dry_run: bool = typer.Option(False, "--dry-run", help="Show what would be downloaded"),
+    force: bool = typer.Option(
+        False, "--force", help="Re-download even if this quality/format was already downloaded",
+    ),
     proxy: str | None = typer.Option(None, "--proxy", help="HTTP(S)/SOCKS proxy URL"),
     limit_rate: str | None = typer.Option(
         _config.download.bandwidth_limit or None,
@@ -58,6 +61,17 @@ def download(
                 failures += 1
                 continue
             console.print(f"[bold]{info.title}[/bold] ({info.id}) -> quality={quality.value}")
+            continue
+
+        video_id = extract_video_id(normalized)
+        if (
+            video_id and not force and _config.download.skip_existing
+            and history.is_duplicate(video_id, quality.value, "mp4")
+        ):
+            console.print(
+                f"[yellow]Skipping[/yellow] {url}: already downloaded at "
+                f"{quality.value} (mp4) — use --force to re-download",
+            )
             continue
 
         try:

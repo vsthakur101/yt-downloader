@@ -6,12 +6,46 @@ hooks (dicts with machine-readable keys, not scraped terminal text) directly.
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any, cast
 
 import yt_dlp
 
+from ytdl.config.loader import load_config
 from ytdl.exceptions import DownloadFailedError, ExtractionError
+
+ProgressHook = Callable[[dict[str, Any]], None]
+
+
+def _with_disk_space_check(output_template: str, inner: ProgressHook | None) -> ProgressHook:
+    """Wraps a progress hook to abort, on the first byte, if the destination
+    volume clearly can't hold the file yt-dlp just reported a size for.
+    Best-effort per the spec ("when size information is available"): a
+    livestream or a site that never reports total_bytes just skips the check."""
+    output_dir = Path(output_template).parent
+    checked = False
+
+    def hook(d: dict[str, Any]) -> None:
+        nonlocal checked
+        if not checked and d.get("status") == "downloading":
+            checked = True
+            total = d.get("total_bytes") or d.get("total_bytes_estimate")
+            if total:
+                try:
+                    free = shutil.disk_usage(output_dir).free
+                except OSError:
+                    free = None
+                if free is not None and free < total:
+                    raise DownloadFailedError(
+                        f"Insufficient disk space in {output_dir}: "
+                        f"{free / 1_048_576:.0f} MiB free, need ~{total / 1_048_576:.0f} MiB",
+                    )
+        if inner is not None:
+            inner(d)
+
+    return hook
 
 
 class YtdlpAdapter:
@@ -36,10 +70,11 @@ class YtdlpAdapter:
         url: str,
         format_selector: str,
         output_template: str,
-        progress_hook: Callable[[dict[str, Any]], None] | None = None,
+        progress_hook: ProgressHook | None = None,
         postprocessors: list[dict[str, Any]] | None = None,
         extra_opts: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        configured_retries = load_config().download.retries
         opts: dict[str, Any] = {
             "format": format_selector,
             "outtmpl": output_template,
@@ -47,12 +82,11 @@ class YtdlpAdapter:
             "no_warnings": True,
             "noprogress": True,
             "continuedl": True,
-            "retries": 5,
-            "fragment_retries": 5,
+            "retries": configured_retries,
+            "fragment_retries": configured_retries,
             **self._extra_opts,
         }
-        if progress_hook is not None:
-            opts["progress_hooks"] = [progress_hook]
+        opts["progress_hooks"] = [_with_disk_space_check(output_template, progress_hook)]
         if postprocessors:
             opts["postprocessors"] = postprocessors
         if extra_opts:

@@ -9,6 +9,7 @@ from ytdl import __version__
 from ytdl.cli.commands.audio import audio
 from ytdl.cli.commands.batch import batch
 from ytdl.cli.commands.channel import channel
+from ytdl.cli.commands.clean import clean
 from ytdl.cli.commands.clip import clip
 from ytdl.cli.commands.config_cmd import config_app
 from ytdl.cli.commands.doctor import doctor
@@ -52,6 +53,7 @@ app.command()(search)
 app.command()(channel)
 app.command()(sync)
 app.command()(update)
+app.command()(clean)
 app.add_typer(queue_app, name="queue")
 app.add_typer(history_app, name="history")
 app.add_typer(config_app, name="config")

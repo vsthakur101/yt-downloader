@@ -37,3 +37,30 @@ def close_connection() -> None:
     if cached is not None:
         cached.close()
         _local.conn = None
+
+
+def backup_database(dest: Path, db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Copy the live database to `dest` via sqlite3's online backup API, which
+    is safe to run against a database that's open elsewhere (unlike a raw
+    file copy, it won't grab a half-written WAL checkpoint)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    source = get_connection(db_path)
+    dest_conn = sqlite3.connect(dest)
+    try:
+        source.backup(dest_conn)
+    finally:
+        dest_conn.close()
+
+
+def restore_database(src: Path, db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Overwrite the live database with the contents of a backup file."""
+    close_connection()
+    src_conn = sqlite3.connect(src)
+    try:
+        dest_conn = sqlite3.connect(db_path)
+        try:
+            src_conn.backup(dest_conn)
+        finally:
+            dest_conn.close()
+    finally:
+        src_conn.close()

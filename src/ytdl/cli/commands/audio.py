@@ -9,10 +9,10 @@ from ytdl import exit_codes
 from ytdl.adapters.ytdlp_adapter import YtdlpAdapter
 from ytdl.config.loader import load_config
 from ytdl.core.downloader import Downloader
-from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
+from ytdl.core.url_utils import extract_video_id, is_valid_youtube_url, normalize_url
 from ytdl.exceptions import YtdlError
 from ytdl.services.history_service import HistoryService
-from ytdl.ui.progress import DownloadProgress
+from ytdl.ui.progress import DownloadProgress, PlaylistProgress
 from ytdl.utils.network_opts import network_extra_opts
 
 console = Console()
@@ -36,6 +36,9 @@ def audio(
     workers: int = typer.Option(
         _config.download.workers, "--workers", "-w", min=1, max=16,
         help="With --playlist: concurrent extractions",
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Re-extract even if this format was already downloaded",
     ),
     proxy: str | None = typer.Option(None, "--proxy", help="HTTP(S)/SOCKS proxy URL"),
     limit_rate: str | None = typer.Option(
@@ -61,7 +64,7 @@ def audio(
 
     if playlist:
         try:
-            with DownloadProgress() as progress:
+            with PlaylistProgress(title=url) as progress:
                 results = downloader.download_playlist_audio(
                     normalized, audio_format=audio_format, bitrate=bitrate, items=items,
                     output_dir=output, workers=workers, progress_hook=progress.hook,
@@ -78,6 +81,17 @@ def audio(
         console.print(f"[green]{succeeded}/{len(results)} tracks extracted[/green]")
         if succeeded < len(results):
             raise typer.Exit(exit_codes.PARTIAL_SUCCESS)
+        return
+
+    video_id = extract_video_id(normalized)
+    if (
+        video_id and not force and _config.download.skip_existing
+        and history.is_duplicate(video_id, f"{audio_format}@{bitrate}", audio_format)
+    ):
+        console.print(
+            f"[yellow]Skipping[/yellow] {url}: already extracted as "
+            f"{audio_format} — use --force to re-extract",
+        )
         return
 
     try:

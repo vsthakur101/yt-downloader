@@ -13,7 +13,7 @@ from ytdl.core.url_utils import is_valid_youtube_url, normalize_url
 from ytdl.exceptions import YtdlError
 from ytdl.models import Quality
 from ytdl.services.history_service import HistoryService
-from ytdl.ui.progress import DownloadProgress
+from ytdl.ui.progress import PlaylistProgress
 from ytdl.utils.network_opts import network_extra_opts
 
 console = Console()
@@ -49,7 +49,7 @@ def playlist(
     downloader = Downloader(YtdlpAdapter(extra_opts=extra_opts) if extra_opts else None)
     normalized = normalize_url(url)
     try:
-        with DownloadProgress() as progress:
+        with PlaylistProgress(title=url) as progress:
             results = downloader.download_playlist(
                 normalized, quality=quality, items=items, output_dir=output,
                 workers=workers, progress_hook=progress.hook,
