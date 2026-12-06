@@ -1,23 +1,31 @@
-"""Records download outcomes and exposes search/export/duplicate-detection."""
+"""Records download outcomes and exposes search/export/duplicate-detection.
+
+Opens its own thread-local connection per call (via `get_connection`) rather
+than holding one at construction, so an instance can be safely shared across
+worker threads (sqlite3 connections cannot cross thread boundaries).
+"""
 
 from __future__ import annotations
 
 import csv
 import json
-import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ytdl.database.connection import DEFAULT_DB_PATH, get_connection
 from ytdl.database.repositories.history_repo import HistoryRepository
 from ytdl.models import DownloadResult, HistoryRecord, JobStatus, QueueJob
 
 
 class HistoryService:
-    def __init__(self, conn: sqlite3.Connection) -> None:
-        self._repo = HistoryRepository(conn)
+    def __init__(self, db_path: Path = DEFAULT_DB_PATH) -> None:
+        self._db_path = db_path
+
+    def _repo(self) -> HistoryRepository:
+        return HistoryRepository(get_connection(self._db_path))
 
     def is_duplicate(self, video_id: str, quality: str, output_format: str) -> bool:
-        return self._repo.find_duplicate(video_id, quality, output_format) is not None
+        return self._repo().find_duplicate(video_id, quality, output_format) is not None
 
     def record_result(
         self,
@@ -43,16 +51,16 @@ class HistoryService:
             error=result.error,
             profile=profile,
         )
-        return self._repo.add(record)
+        return self._repo().add(record)
 
     def search(self, **kwargs: object) -> list[HistoryRecord]:
-        return self._repo.search(**kwargs)  # type: ignore[arg-type]
+        return self._repo().search(**kwargs)  # type: ignore[arg-type]
 
     def failed(self) -> list[HistoryRecord]:
-        return self._repo.failed()
+        return self._repo().failed()
 
     def stats(self) -> dict[str, int]:
-        return self._repo.stats()
+        return self._repo().stats()
 
     def export(self, records: list[HistoryRecord], path: Path, fmt: str) -> None:
         if fmt == "json":
