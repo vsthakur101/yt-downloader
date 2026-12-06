@@ -109,3 +109,19 @@ def test_download_subtitles_falls_back_to_automatic(tmp_path: Path) -> None:
     )
     _, kwargs = adapter.download.call_args
     assert kwargs["extra_opts"]["writeautomaticsub"] is True
+
+
+def test_download_playlist_skips_already_downloaded() -> None:
+    adapter = MagicMock()
+    adapter.extract_info.return_value = {
+        "title": "My Playlist",
+        "entries": [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}],
+    }
+    adapter.download.side_effect = lambda url, *a, **k: {
+        "id": "a" if "watch?v=a" in url else "b", "title": "x",
+    }
+    results = Downloader(adapter).download_playlist(
+        "https://x", skip_video_ids={"a"},
+    )
+    assert len(results) == 1
+    assert results[0].video_id == "b"

@@ -165,7 +165,11 @@ class Downloader:
         self._adapter.download(
             url, "bv*+ba/b", outtmpl,
             extra_opts={"skip_download": True, "writethumbnail": True},
-            postprocessors=[{"key": "FFmpegThumbnailsConvertor", "format": fmt}],
+            # yt-dlp only runs 'post_process'-stage postprocessors on an actual
+            # download; skip_download=True needs 'before_dl' to run at all.
+            postprocessors=[
+                {"key": "FFmpegThumbnailsConvertor", "format": fmt, "when": "before_dl"},
+            ],
         )
         base = output_dir / "Thumbnails"
         pattern = f"*{glob_module.escape(f'[{info.id}]')}*.{glob_module.escape(fmt)}"
