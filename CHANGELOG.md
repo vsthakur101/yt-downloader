@@ -58,3 +58,33 @@ follows [Keep a Changelog](https://keepachangelog.com/).
 - GitHub Actions CI (ubuntu/macos/windows matrix: ruff, mypy --strict,
   pytest with coverage).
 - README, LICENSE (MIT), Makefile.
+
+### Phase 4.1 — Second completeness/security pass
+- Fixed: `config.download.retries` was defined but never read by the
+  adapter (`retries`/`fragment_retries` were hardcoded to 5) — now wired
+  through `YtdlpAdapter.download()`.
+- Fixed: `HistoryService.is_duplicate()` existed but was never called —
+  `download`/`audio` now skip a video already downloaded at the same
+  quality/format (per `config.download.skip_existing`), with `--force` to
+  override.
+- `ytdl clean [--confirm] [--dry-run]`: removes yt-dlp's own leftover
+  `.part`/`.ytdl`/`.temp` files under an output directory; previews by
+  default.
+- `doctor` now also checks: application version, `yt-dlp-ejs` availability,
+  disk space, config validity, database health, output-directory
+  permissions, and (opt-in via `--network`) YouTube reachability.
+- Pre-download disk-space check: aborts a download on its first reported
+  byte if the destination volume clearly can't hold the file.
+- `history backup`/`history restore --confirm` (sqlite3's online backup
+  API) and `history missing` (completed downloads whose file is gone).
+- `PlaylistProgress`: an aggregate Total/Completed/Active/Failed header and
+  Speed/Downloaded/Remaining footer around the existing per-item bars, for
+  `playlist`, `sync`, and `audio --playlist`.
+- CI: added a `security-audit` job (`pip-audit` against the resolved
+  dependency set) and a package-build step (`uv build`); `make audit` and
+  `make build` mirror both locally.
+- README: added Development setup, Security considerations, and
+  Contributing sections; updated coverage numbers.
+- 37 new tests (160 total): `ytdlp_adapter.py`, `history_service.py`,
+  `diagnostics.py`, `connection.py` (backup/restore), `clean.py`,
+  `update_check.py`, and `PlaylistProgress` previously had none.
